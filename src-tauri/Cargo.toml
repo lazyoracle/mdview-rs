@@ -1,0 +1,43 @@
+[package]
+name = "mdview-rs"
+version = "0.2.0"
+description = "macOS Markdown viewer (Rust + Tauri fork of mdviewer)"
+license = "MIT"
+repository = "https://github.com/lazyoracle/mdview-rs"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[[bin]]
+name = "mdview-rs"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "8"
+tokio = { version = "1", features = ["sync", "time"] }
+percent-encoding = "2"
+
+# macOS platform bindings (versions kept in step with the ones wry uses).
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-web-kit = "0.3"
+block2 = "0.6"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

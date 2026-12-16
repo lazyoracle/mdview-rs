@@ -1,0 +1,52 @@
+# Architecture
+
+MDView has two halves: a **web renderer** (`src/`) running in WKWebView and a **Rust backend** (`src-tauri/`) built on Tauri 2. The renderer is mdviewer's React app with as few changes as possible, so upstream fixes can be ported easily. The backend replaces Electron's `main.cjs` and `preload.cjs`.
+
+```
+src/
+  App.jsx        mdviewer UI: tabs, panes, outline, editor, markdown-it/KaTeX/Mermaid rendering
+  api.js         window.mdviewer-compatible bridge → Tauri commands/events
+  find.js        find-in-page (CSS Custom Highlight API)
+  visualTest.js  visual + functional test driver (MDVIEWER_VISUAL_TEST_DIR)
+src-tauri/src/
+  main.rs            builder, plugins, run-loop events (Finder open, Dock reopen, quit)
+  state.rs           AppState, window creation, navigation policy, file-open queueing
+  commands.rs        #[tauri::command]s used by api.js; update-check flow
+  menu.rs            menu bar
+  files.rs           path resolution, Markdown detection, document I/O
+  settings.rs        settings.json (same format as mdviewer; legacy import)
+  watcher.rs         notify/FSEvents watcher on parent directories + debounce
+  asset_protocol.rs  mdasset:// image protocol
+  macos.rs           objc2 code: PDF export, print, snapshots, pasteboard
+  updates.rs         GitHub Releases check (via /usr/bin/curl)
+```
+
+## Bridge
+
+`api.js` exposes the same functions as mdviewer's preload (`readFile`, `watchFiles`, `onOpenFiles`, …), so `App.jsx` barely changed. Backend events (`files:open`, `file:changed`, `menu:*`) are subscribed once when the module loads. Payloads that arrive before React registers a handler are buffered, which avoids start-up races. `rendererReady()` returns the queued launch files.
+
+Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dialog calls must not run on the main thread. `with_wkwebview` (in `commands.rs`) runs a closure on the main thread with the native `WKWebView`. The closure sends its result through a oneshot channel, possibly from a later AppKit callback.
+
+## Decisions and gotchas
+
+- **Local images** are rewritten to `mdasset://localhost/<path>?v=<version>`. The protocol serves only image types, with `Cache-Control: no-store`. The version changes on every render, so Refresh always shows the current file. This replaces mdviewer's read-bytes-over-IPC-into-blob approach.
+- **File drops vs tab dragging.** On macOS, Tauri's file-drop handler claims *every* AppKit drag session in the webview, including HTML5 drags inside the page. It is kept so Finder drops arrive with real paths (`WindowEvent::DragDrop`), and tab dragging was rewritten with pointer events (`beginTabDrag` in App.jsx). Don't reintroduce HTML5 `draggable` tabs.
+- **PDF export** uses `WKWebView.printOperationWithPrintInfo` with `NSPrintSaveJob` + `NSPrintJobSavingURL`, run with `runOperationModalForWindow` (the synchronous `runOperation` produces blank pages). Paper is A4 with zero NSPrintInfo margins, so the stylesheet's `@page` margins apply, like Electron's `preferCSSPageSize`. The print view's frame must be set to the webview's bounds. `WKPreferences.shouldPrintBackgrounds` (macOS 13.3+) matches `printBackground: true`. NSPrintOperation doesn't retain its delegate, so `macos.rs` keeps delegates alive in a thread-local until they fire.
+- **Finder can deliver "open documents" before `setup` runs** when it launches the app with a file. `open_files` queues paths in `EARLY_OPEN` until `AppState` exists. Calling `app.state()` there used to abort the app.
+- **Window lifecycle**: closing the window keeps the app running (macOS convention). Clicking the Dock icon or opening a file recreates the window. Only Quit (`app.exit(0)`) exits.
+- **Find**: Electron's `findInPage` has no WebKit equivalent. `find.js` walks rendered text nodes (skipping KaTeX's hidden MathML) and paints matches with `CSS.highlights`. In edit mode it searches the textarea instead.
+- **Watcher**: parent directories are watched non-recursively, and event paths are compared both canonically and non-canonically (`/var` vs `/private/var`, symlinked documents). This catches editors' atomic saves.
+- **Visual test snapshots**: the webview extends under the title bar (full-size content view). WebKit insets the page, so snapshots are cropped to `contentLayoutRect`.
+- **DMG builds** need `CI=true`. Otherwise `bundle_dmg.sh` scripts Finder over AppleEvents, which fails in non-interactive sessions.
+- **Updates**: see README. Moving to `tauri-plugin-updater` would need a signing key pair and notarized release artifacts.
+
+## Porting upstream changes
+
+1. `git diff <last-synced-commit>..<new> -- src/ main.cjs preload.cjs` in mdviewer (last synced commit is in NOTICE.md).
+2. Apply `src/` changes directly. New preload APIs go in `api.js` plus a command in `commands.rs`. New `main.cjs` behaviour goes in the matching Rust module.
+3. Update the synced commit in NOTICE.md and run `npm run check && npm run test:visual`.
+
+## Release
+
+1. Bump `version` in `package.json` (Tauri reads it) and `src-tauri/Cargo.toml`, and add a CHANGELOG section.
+2. Push a `v<version>` tag. `.github/workflows/release.yml` builds the DMG and publishes a GitHub release with notes from CHANGELOG.md (`scripts/release-notes.mjs`).
