@@ -8,6 +8,9 @@ src/
   api.js         window.mdviewer-compatible bridge → Tauri commands/events
   frontmatter.js YAML frontmatter → table, before markdown-it runs
   accents.js     theme colour presets (styles.css takes its hue from them)
+  usePaneNavigation.js  per-pane back/forward and scroll restoring
+  history.js     back/forward history rules
+  links.js       hrefs → file paths and heading ids
   find.js        find-in-page (CSS Custom Highlight API)
   visualTest.js  visual + functional test driver (MDVIEWER_VISUAL_TEST_DIR)
 src-tauri/src/
@@ -31,6 +34,9 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 
 ## Decisions and gotchas
 
+- **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
+- **Scrolling to a position** has to keep re-applying it: `content-visibility: auto`, images and diagrams change the height late. WebKit also pauses animation frames for covered windows, so a timer finishes smooth scrolls.
+- **Preview HTML** is memoised. React 19 rewrites `innerHTML` whenever the `dangerouslySetInnerHTML` object changes, which discards rendered Mermaid diagrams.
 - **Local images** are rewritten to `mdasset://localhost/<path>?v=<version>`. The protocol serves only image types, with `Cache-Control: no-store`. The version changes on every render, so Refresh always shows the current file. This replaces mdviewer's read-bytes-over-IPC-into-blob approach.
 - **File drops vs tab dragging.** On macOS, Tauri's file-drop handler claims *every* AppKit drag session in the webview, including HTML5 drags inside the page. It is kept so Finder drops arrive with real paths (`WindowEvent::DragDrop`), and tab dragging was rewritten with pointer events (`beginTabDrag` in App.jsx). Don't reintroduce HTML5 `draggable` tabs.
 - **PDF export** uses `WKWebView.printOperationWithPrintInfo` with `NSPrintSaveJob` + `NSPrintJobSavingURL`, run with `runOperationModalForWindow` (the synchronous `runOperation` produces blank pages). Paper is A4 with zero NSPrintInfo margins, so the stylesheet's `@page` margins apply, like Electron's `preferCSSPageSize`. The print view's frame must be set to the webview's bounds. `WKPreferences.shouldPrintBackgrounds` (macOS 13.3+) matches `printBackground: true`. NSPrintOperation doesn't retain its delegate, so `macos.rs` keeps delegates alive in a thread-local until they fire.

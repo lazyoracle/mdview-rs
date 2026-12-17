@@ -5,6 +5,18 @@
 ### Added
 
 - A Theme Colour button in the toolbar, with six presets that recolour the interface in both light and dark mode.
+- Back and forward navigation in each pane, with ← → buttons, ⌘[ and ⌘], and mouse side buttons. Scroll positions are restored, closed files reopen, and deleted files are skipped.
+
+### Changed
+
+- A link to another Markdown file now opens in the current tab. ⌘-click opens a new tab, and a tab with unsaved edits is never replaced.
+
+### Fixed
+
+- Links to a section of another file now scroll to that section.
+- In split view, in-page and outline links no longer scroll the other pane.
+- Links and images with spaces or accented characters in their file names now work.
+- Mermaid diagrams no longer disappear when the interface updates, for example when opening a menu.
 
 ## v0.2.1 - 2026-12-17
 

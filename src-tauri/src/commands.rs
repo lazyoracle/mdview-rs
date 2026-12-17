@@ -493,6 +493,11 @@ pub fn visual_test_write_external(
 }
 
 #[tauri::command]
+pub fn visual_test_remove(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+    std::fs::remove_file(visual_test_path(&state, &name)?).map_err(err)
+}
+
+#[tauri::command]
 pub fn visual_test_finish(
     app: AppHandle,
     state: State<'_, AppState>,

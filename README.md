@@ -17,6 +17,8 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - Multiple tabs with split panes
 - Drag tabs between split panes; split tabs left or right from the tab context menu
 - Opening a file that is already open reuses its tab
+- Back and forward in each pane (⌘[ and ⌘], the ← → buttons, or mouse side buttons), across documents and in-page links
+- Links to other Markdown files open in the current tab; ⌘-click opens a new tab
 - Automatic refresh when files change on disk, including atomic saves by editors
 - Simple edit mode with save/revert
 - LaTeX math (KaTeX), Mermaid diagrams, syntax highlighting

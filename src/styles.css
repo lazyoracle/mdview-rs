@@ -414,9 +414,27 @@ body.is-dragging-tab * {
   color: #111111;
 }
 
+.history-buttons {
+  display: inline-flex;
+  gap: 2px;
+  padding: 0 4px 0 6px;
+}
+
+.history-buttons .icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 30px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.history-buttons .icon-button:disabled {
+  opacity: 0.35;
+}
+
 .tabbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   min-width: 0;
   border-bottom: 1px solid var(--line);
