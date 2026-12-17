@@ -270,7 +270,6 @@ function createMarkdownRenderer() {
     } else {
       token.attrSet('src', resolvedSrc);
     }
-    token.attrSet('loading', 'lazy');
     return defaultImage(tokens, idx, options, env, self);
   };
 
