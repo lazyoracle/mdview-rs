@@ -1,3 +1,13 @@
+---
+title: Visual test document
+date: 2026-03-14
+tags: [markdown, rendering, frontmatter]
+author:
+  name: Test Author
+  role: Maintainer
+summary: A deliberately long description that has to wrap inside its cell, on screen and on A4 paper, without pushing the table wider than the page.
+---
+
 # Visual test document
 
 This fixture checks **typography**, [links](https://example.com), inline code such as `npm run build`, and both application themes.

@@ -13,7 +13,7 @@ Files taken from mdviewer, then modified for this port:
 | `src/App.jsx` | Uses the Tauri bridge in `src/api.js`. Loads local images through `mdasset://`. Tab dragging uses pointer events. Adds menu zoom, PDF and pinch handlers. MDView branding. |
 | `src/styles.css` | Adds styles for tab dragging, find highlights and printed backgrounds. |
 | `index.html`, `vite.config.mjs` | The CSP moved to `tauri.conf.json`; new title. |
-| `docs/examples/*.md`, `docs/screenshot.png` | Unchanged test fixtures. |
+| `docs/examples/*.md`, `docs/screenshot.png` | Test fixtures, unchanged except for frontmatter added to `visual-test.md`. |
 | `scripts/release-notes.mjs` | Unchanged. |
 | `scripts/visual-test.mjs` | Rewritten to drive the Tauri binary. |
 | `CHANGELOG.md` | Upstream history kept; MDView entries added on top. |
@@ -32,6 +32,7 @@ The app bundle contains the following JavaScript libraries:
 | KaTeX (including its fonts) | MIT |
 | mermaid (and its bundled dependencies, e.g. cytoscape, d3, dagre) | MIT / BSD-3-Clause / ISC |
 | highlight.js | BSD-3-Clause |
+| yaml | ISC |
 | lucide-react | ISC |
 | @tauri-apps/api | Apache-2.0 OR MIT |
 

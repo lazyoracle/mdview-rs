@@ -20,6 +20,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - Automatic refresh when files change on disk, including atomic saves by editors
 - Simple edit mode with save/revert
 - LaTeX math (KaTeX), Mermaid diagrams, syntax highlighting
+- YAML frontmatter shown as a table at the top of the document
 - Light/dark mode toggle
 - Zoom with ⌘+/⌘−/⌘0, Ctrl+scroll, or trackpad pinch
 - Outline, recent files, find in page with highlighted matches, print, and paginated A4 PDF export
@@ -56,7 +57,7 @@ Requirements: macOS 13+, Xcode Command Line Tools, Rust (stable), Node.js 20+.
 ```bash
 npm install
 npm run dev          # Vite + Tauri with hot reload
-npm run check        # web build, clippy (warnings are errors), Rust unit tests
+npm run check        # JS unit tests, web build, clippy (warnings are errors), Rust unit tests
 npm run test:visual  # release binary: screenshots, A4 PDF, functional smoke test
 npm run build        # MDView.app + DMG in src-tauri/target/release/bundle/
 ```

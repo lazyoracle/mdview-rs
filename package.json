@@ -11,10 +11,11 @@
     "build:web": "vite build",
     "build": "CI=true tauri build --bundles app,dmg",
     "build:app": "tauri build --bundles app",
-    "test": "npm run test:rust",
+    "test": "npm run test:web && npm run test:rust",
+    "test:web": "node --test \"src/**/*.test.js\"",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:visual": "node scripts/visual-test.mjs",
-    "check": "npm run build:web && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && npm run test:rust",
+    "check": "npm run test:web && npm run build:web && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && npm run test:rust",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -26,7 +27,8 @@
     "markdown-it": "14.2.0",
     "mermaid": "11.16.0",
     "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react-dom": "19.2.7",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

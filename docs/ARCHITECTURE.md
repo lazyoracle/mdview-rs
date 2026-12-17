@@ -6,6 +6,7 @@ MDView has two halves: a **web renderer** (`src/`) running in WKWebView and a **
 src/
   App.jsx        mdviewer UI: tabs, panes, outline, editor, markdown-it/KaTeX/Mermaid rendering
   api.js         window.mdviewer-compatible bridge → Tauri commands/events
+  frontmatter.js YAML frontmatter → table, before markdown-it runs
   find.js        find-in-page (CSS Custom Highlight API)
   visualTest.js  visual + functional test driver (MDVIEWER_VISUAL_TEST_DIR)
 src-tauri/src/

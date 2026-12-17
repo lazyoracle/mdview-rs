@@ -47,6 +47,7 @@ import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
+import { renderFrontmatter } from './frontmatter.js';
 import { runVisualTestIfRequested } from './visualTest.js';
 
 const APP_NAME = 'MDView';
@@ -294,7 +295,8 @@ function renderMarkdown(content, filePath, assetVersion) {
     headingCounts: new Map(),
     assetVersion
   };
-  const html = markdown.render(content || '', env);
+  const frontmatter = renderFrontmatter(content || '');
+  const html = frontmatter.html + markdown.render(frontmatter.body, env);
   return { html, headings: env.headings };
 }
 
