@@ -7,8 +7,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitForContent() {
   for (let attempt = 0; attempt < 150; attempt += 1) {
-    // Lazy images below the fold would never load, so load them all up front.
-    for (const image of document.images) image.loading = 'eager';
     const ready =
       document.querySelector('.markdown-preview') &&
       document.querySelector('.mermaid-block svg') &&
