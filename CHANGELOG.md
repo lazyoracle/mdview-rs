@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A Theme Colour button in the toolbar, with six presets that recolour the interface in both light and dark mode.
+
 ## v0.2.1 - 2026-12-17
 
 ### Added

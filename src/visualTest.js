@@ -2,6 +2,7 @@
 // scripts/visual-test.mjs). Mirrors mdviewer's Electron `runVisualTest`.
 import { invoke } from '@tauri-apps/api/core';
 import { api, emitForTest } from './api.js';
+import { ACCENTS } from './accents.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -32,6 +33,45 @@ async function waitFor(description, predicate, timeoutMs = 8000) {
     await sleep(50);
   }
   throw new Error(`Timed out waiting for ${description}`);
+}
+
+const menuItem = (id) => document.querySelector(`.accent-menu [data-accent="${id}"]`);
+
+async function chooseAccent(id) {
+  document.querySelector('[title="Theme Colour"]')?.click();
+  await waitFor(`the ${id} preset in the menu`, () => menuItem(id));
+  menuItem(id).click();
+  await sleep(200);
+}
+
+// The colours of a few elements that should all follow the preset.
+const interfaceColours = () =>
+  ['.brand', '.sidebar', '.tab.is-active'].map((selector) => {
+    const style = getComputedStyle(document.querySelector(selector));
+    const icon = document.querySelector(`${selector} svg`);
+    return `${style.backgroundColor} ${style.borderColor} ${icon ? getComputedStyle(icon).color : ''}`;
+  });
+
+async function checkAccents() {
+  const green = interfaceColours();
+  for (const { id } of ACCENTS.slice(1)) {
+    await chooseAccent(id);
+    if (interfaceColours().some((colour, index) => colour === green[index])) {
+      throw new Error(`accent: ${id} did not reach the whole interface`);
+    }
+    if ((await api.getSettings()).accent !== id) throw new Error(`accent: ${id} was not saved`);
+    for (const theme of ['light', 'dark']) {
+      await setTheme(theme);
+      await invoke('visual_test_capture', { name: `accent-${id}-${theme}.png` });
+    }
+    await setTheme('light');
+  }
+  await chooseAccent('green');
+  if (interfaceColours().join() !== green.join()) throw new Error('accent: green did not come back');
+  document.querySelector('[title="Theme Colour"]')?.click();
+  await sleep(200);
+  await invoke('visual_test_capture', { name: 'accent-menu.png' });
+  document.body.click();
 }
 
 // Functional checks of features that screenshots cannot show.
@@ -82,17 +122,22 @@ async function runSmokeTest(outputDir) {
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
+  const savedAccent = (await api.getSettings()).accent ?? 'green';
   try {
     await waitForContent();
+    await chooseAccent('green');
     await setTheme('light');
     await invoke('visual_test_capture', { name: 'light.png' });
     await setTheme('dark');
     await invoke('visual_test_capture', { name: 'dark.png' });
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
+    await checkAccents();
     await runSmokeTest(outputDir);
+    await api.setAccent(savedAccent);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
+    await api.setAccent(savedAccent);
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });
   }
 }

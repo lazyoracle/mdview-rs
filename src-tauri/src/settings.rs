@@ -8,6 +8,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+// Must match the presets in src/accents.js.
+const ACCENTS: [&str; 6] = ["green", "blue", "purple", "rose", "orange", "graphite"];
+
 pub const MAX_RECENT_FILES: usize = 20;
 pub const MIN_ZOOM: f64 = 0.55;
 pub const MAX_ZOOM: f64 = 2.4;
@@ -61,6 +64,13 @@ impl Settings {
         {
             self.data.remove("theme");
         }
+        if self
+            .data
+            .get("accent")
+            .is_some_and(|accent| !accent.as_str().is_some_and(|a| ACCENTS.contains(&a)))
+        {
+            self.data.remove("accent");
+        }
     }
 
     pub fn snapshot(&self) -> Value {
@@ -80,6 +90,16 @@ impl Settings {
     pub fn set_theme(&mut self, theme: &str) -> io::Result<Value> {
         let theme = if theme == "dark" { "dark" } else { "light" };
         self.data.insert("theme".into(), json!(theme));
+        self.save()
+    }
+
+    pub fn set_accent(&mut self, accent: &str) -> io::Result<Value> {
+        let accent = if ACCENTS.contains(&accent) {
+            accent
+        } else {
+            "green"
+        };
+        self.data.insert("accent".into(), json!(accent));
         self.save()
     }
 
@@ -185,6 +205,25 @@ mod tests {
         let reloaded = Settings::load(dir.path().join("settings.json"), &[]);
         assert_eq!(reloaded.snapshot()["zoom"], json!(MAX_ZOOM));
         assert_eq!(reloaded.theme(), Some("light"));
+    }
+
+    #[test]
+    fn accent_is_validated_and_persisted() {
+        let (dir, mut settings) = temp_settings();
+        settings.set_accent("blue").unwrap();
+        let reloaded = Settings::load(dir.path().join("settings.json"), &[]);
+        assert_eq!(reloaded.snapshot()["accent"], json!("blue"));
+
+        settings.set_accent("plaid").unwrap();
+        assert_eq!(settings.snapshot()["accent"], json!("green"));
+    }
+
+    #[test]
+    fn unknown_stored_accent_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"accent":"plaid"}"#).unwrap();
+        assert!(Settings::load(path, &[]).snapshot().get("accent").is_none());
     }
 
     #[test]

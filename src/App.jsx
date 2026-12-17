@@ -33,6 +33,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Moon,
+  Palette,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -48,6 +49,7 @@ import 'highlight.js/styles/github.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
 import { renderFrontmatter } from './frontmatter.js';
+import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
 import { runVisualTestIfRequested } from './visualTest.js';
 
 const APP_NAME = 'MDView';
@@ -332,6 +334,8 @@ function App() {
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const [theme, setTheme] = useState('light');
+  const [accent, setAccent] = useState('green');
+  const [accentMenuOpen, setAccentMenuOpen] = useState(false);
   const [recentFiles, setRecentFiles] = useState([]);
   const [status, setStatus] = useState('Ready');
   const [searchText, setSearchText] = useState('');
@@ -671,6 +675,12 @@ function App() {
     api.setTheme(nextTheme);
   }, [theme]);
 
+  const chooseAccent = useCallback((nextAccent) => {
+    setAccent(nextAccent);
+    setAccentMenuOpen(false);
+    api.setAccent(nextAccent);
+  }, []);
+
   const updateSidebarWidth = useCallback((nextWidth) => {
     setSidebarWidth(clamp(nextWidth, SIDEBAR_MIN_WIDTH, getSidebarMaxWidth()));
   }, []);
@@ -778,6 +788,7 @@ function App() {
     api.getSettings().then((settings) => {
       setZoom(settings.zoom ?? 1);
       setTheme(settings.theme === 'dark' ? 'dark' : 'light');
+      setAccent(settings.accent ?? 'green');
       setRecentFiles(settings.recentFiles ?? []);
     });
     api.loadUserCss().then((css) => {
@@ -793,6 +804,10 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    applyAccent(document.documentElement.style, accent);
+  }, [accent]);
 
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
@@ -882,8 +897,11 @@ function App() {
   }, [tabMenu]);
 
   useEffect(() => {
-    if (!helpMenuOpen) return undefined;
-    const closeMenu = () => setHelpMenuOpen(false);
+    if (!helpMenuOpen && !accentMenuOpen) return undefined;
+    const closeMenu = () => {
+      setHelpMenuOpen(false);
+      setAccentMenuOpen(false);
+    };
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') closeMenu();
     };
@@ -893,7 +911,7 @@ function App() {
       window.removeEventListener('click', closeMenu);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [helpMenuOpen]);
+  }, [helpMenuOpen, accentMenuOpen]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -954,7 +972,44 @@ function App() {
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </ToolbarButton>
           <div className="help-menu-wrap" onClick={(event) => event.stopPropagation()}>
-            <ToolbarButton title="Help" active={helpMenuOpen} onClick={() => setHelpMenuOpen((current) => !current)}>
+            <ToolbarButton
+              title="Theme Colour"
+              active={accentMenuOpen}
+              onClick={() => {
+                setHelpMenuOpen(false);
+                setAccentMenuOpen((current) => !current);
+              }}
+            >
+              <Palette size={18} />
+            </ToolbarButton>
+            {accentMenuOpen && (
+              <div className="help-menu accent-menu" role="menu">
+                {ACCENTS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={preset.id === accent}
+                    data-accent={preset.id}
+                    onClick={() => chooseAccent(preset.id)}
+                  >
+                    <span className="accent-swatch" style={{ background: accentSwatch(preset) }} />
+                    {preset.label}
+                    {preset.id === accent && <Check size={15} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="help-menu-wrap" onClick={(event) => event.stopPropagation()}>
+            <ToolbarButton
+              title="Help"
+              active={helpMenuOpen}
+              onClick={() => {
+                setAccentMenuOpen(false);
+                setHelpMenuOpen((current) => !current);
+              }}
+            >
               <HelpCircle size={18} />
             </ToolbarButton>
             {helpMenuOpen && (

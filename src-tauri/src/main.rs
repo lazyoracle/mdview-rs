@@ -82,6 +82,7 @@ fn main() {
             commands::get_settings,
             commands::set_zoom,
             commands::set_theme,
+            commands::set_accent,
             commands::load_user_css,
             commands::read_file,
             commands::write_file,

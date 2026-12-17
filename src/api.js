@@ -51,6 +51,7 @@ export const api = {
   getSettings: () => invoke('get_settings'),
   setZoom: (zoom) => invoke('set_zoom', { zoom }),
   setTheme: (theme) => invoke('set_theme', { theme }),
+  setAccent: (accent) => invoke('set_accent', { accent }),
   checkForUpdates: () => invoke('check_for_updates'),
   loadUserCss: () => invoke('load_user_css'),
   readFile: (path) => invoke('read_file', { path }),
