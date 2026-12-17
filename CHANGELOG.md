@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- YAML frontmatter is shown as a table at the top of the document instead of being rendered as Markdown.
+
 ## v0.2.0 - 2026-12-16
 
 First MDView release: a Rust + Tauri port of mdviewer v0.1.10 for macOS. Upstream entries below cover the features this release has in common with mdviewer.

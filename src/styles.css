@@ -681,6 +681,29 @@ body.is-dragging-tab * {
   background: var(--surface-2);
 }
 
+/* Frontmatter: field names in a narrow column, values wrapping beside them. */
+.frontmatter table {
+  width: 100%;
+  min-width: 0;
+  font-size: 0.9em;
+}
+
+.frontmatter th {
+  width: 1%;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.frontmatter th,
+.frontmatter td {
+  vertical-align: top;
+}
+
+.frontmatter td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .markdown-preview code {
   border-radius: 5px;
   padding: 0.1em 0.35em;
@@ -890,6 +913,15 @@ body.is-dragging-tab * {
     padding: 4px 5px;
     overflow-wrap: anywhere;
     word-break: break-word;
+  }
+
+  .frontmatter table {
+    table-layout: auto;
+  }
+
+  .frontmatter th {
+    overflow-wrap: normal;
+    word-break: normal;
   }
 
   .markdown-preview pre.hljs {
