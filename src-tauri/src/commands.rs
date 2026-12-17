@@ -80,6 +80,16 @@ pub fn set_theme(
 }
 
 #[tauri::command]
+pub fn set_accent(state: State<'_, AppState>, accent: String) -> CmdResult<Value> {
+    state
+        .settings
+        .lock()
+        .unwrap()
+        .set_accent(&accent)
+        .map_err(err)
+}
+
+#[tauri::command]
 pub fn load_user_css() -> String {
     std::fs::read_to_string(state::home_dir().join(".config/mdviewer/user.css")).unwrap_or_default()
 }

@@ -21,7 +21,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - Simple edit mode with save/revert
 - LaTeX math (KaTeX), Mermaid diagrams, syntax highlighting
 - YAML frontmatter shown as a table at the top of the document
-- Light/dark mode toggle
+- Light/dark mode toggle, with six theme colours (green, blue, purple, rose, orange, graphite)
 - Zoom with ⌘+/⌘−/⌘0, Ctrl+scroll, or trackpad pinch
 - Outline, recent files, find in page with highlighted matches, print, and paginated A4 PDF export
 - Checks for new versions on GitHub Releases at startup and from the Help menu, with per-version skip
