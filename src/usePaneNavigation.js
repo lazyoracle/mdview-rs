@@ -10,7 +10,6 @@ const PANE_IDS = ['left', 'right'];
 const HEADING_MARGIN = 16;
 // How long a restored position is held while the page's height settles.
 const SETTLE_MS = 1500;
-const GLIDE_MS = 300;
 
 const perPane = (value) => Object.fromEntries(PANE_IDS.map((id) => [id, value()]));
 const fileName = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -36,55 +35,27 @@ function headingTop(body, heading) {
   return Math.max(0, Math.round(top));
 }
 
-// Scrolls to an entry, and again as images, diagrams and off-screen blocks take
-// their real height, until the reader does something. A smooth scroll re-aims on
-// every frame for the same reason: the target moves while it is under way.
-// WebKit pauses animation frames for covered windows, so a timer, not the last
-// frame, guarantees arrival.
-function holdPosition(paneId, entry, { smooth = false } = {}) {
+// Restores a position, and re-applies it as images and diagrams finish loading,
+// until the reader does something.
+function holdPosition(paneId, entry) {
   const elements = paneElements(paneId);
   if (!elements) return () => {};
   const { body, article } = elements;
   const { scrollTop, anchor } = entry;
-  const target = () => scrollTop ?? headingTop(body, findHeading(article, headingIds(anchor)));
   const apply = () => {
-    body.scrollTop = target();
+    body.scrollTop = scrollTop ?? headingTop(body, findHeading(article, headingIds(anchor)));
   };
   const events = ['wheel', 'pointerdown', 'keydown'];
   const observer = new ResizeObserver(apply);
-  let frame = 0;
-  let arrived = false;
-  const arrive = () => {
-    if (arrived) return;
-    arrived = true;
-    window.cancelAnimationFrame(frame);
-    apply();
-    observer.observe(article);
-  };
-  const deadline = smooth ? window.setTimeout(arrive, GLIDE_MS + 50) : 0;
   const stop = () => {
     observer.disconnect();
-    window.cancelAnimationFrame(frame);
-    window.clearTimeout(deadline);
     window.clearTimeout(timer);
     events.forEach((type) => window.removeEventListener(type, stop, true));
   };
   const timer = window.setTimeout(stop, SETTLE_MS);
   events.forEach((type) => window.addEventListener(type, stop, true));
-
-  const from = body.scrollTop;
-  const started = performance.now();
-  const glide = (now) => {
-    if (arrived) return;
-    const progress = smooth ? Math.min(1, Math.max(0, (now - started) / GLIDE_MS)) : 1;
-    if (progress < 1) {
-      body.scrollTop = from + (target() - from) * (1 - (1 - progress) ** 3);
-      frame = window.requestAnimationFrame(glide);
-      return;
-    }
-    arrive();
-  };
-  glide(started);
+  apply();
+  observer.observe(article);
   return stop;
 }
 
@@ -99,9 +70,9 @@ export function usePaneNavigation({ panes, docsById, show, setStatus }) {
   const [, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((revision) => revision + 1), []);
 
-  const restore = useCallback((paneId, entry, options) => {
+  const restore = useCallback((paneId, entry) => {
     holds.current[paneId]();
-    holds.current[paneId] = holdPosition(paneId, entry, options);
+    holds.current[paneId] = holdPosition(paneId, entry);
   }, []);
 
   useEffect(() => () => PANE_IDS.forEach((id) => holds.current[id]()), []);
@@ -152,9 +123,9 @@ export function usePaneNavigation({ panes, docsById, show, setStatus }) {
     remember(paneId);
     const entry = heading ? { path, scrollTop: null, anchor: heading.id } : { path, scrollTop: 0 };
     histories.current[paneId] = visit(histories.current[paneId], entry);
-    restore(paneId, entry, { smooth: true });
+    body.scrollTo({ top, behavior: 'smooth' });
     refresh();
-  }, [refresh, remember, restore, setStatus]);
+  }, [refresh, remember, setStatus]);
 
   const followLink = useCallback(async (paneId, { path, fragment }, { newTab = false } = {}) => {
     if (path === shown.current[paneId]) {

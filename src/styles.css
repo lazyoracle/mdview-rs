@@ -687,7 +687,6 @@ body.is-dragging-tab * {
   max-width: 100%;
   height: auto;
   border-radius: 6px;
-  content-visibility: auto;
 }
 
 .markdown-preview blockquote {
@@ -758,7 +757,6 @@ body.is-dragging-tab * {
   padding: 15px;
   overflow: auto;
   background: var(--pre-bg);
-  content-visibility: auto;
 }
 
 .markdown-preview pre.hljs code {
@@ -775,7 +773,6 @@ body.is-dragging-tab * {
   overflow-x: auto;
   background: var(--pre-bg);
   text-align: center;
-  content-visibility: auto;
 }
 
 .mermaid-block .mermaid {
@@ -912,12 +909,6 @@ body.is-dragging-tab * {
     color: #111111;
     font-size: 10pt;
     line-height: 1.45;
-  }
-
-  .markdown-preview img,
-  .markdown-preview pre.hljs,
-  .mermaid-block {
-    content-visibility: visible;
   }
 
   .markdown-preview h1,

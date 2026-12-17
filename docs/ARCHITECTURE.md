@@ -35,7 +35,8 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 ## Decisions and gotchas
 
 - **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
-- **Scrolling to a position** has to keep re-applying it: `content-visibility: auto`, images and diagrams change the height late. WebKit also pauses animation frames for covered windows, so a timer finishes smooth scrolls.
+- **Don't add `content-visibility: auto` to the preview.** Off-screen blocks then have no real height, and smooth scrolls to a heading miss by thousands of pixels in long documents. It does make layout of very large files about twice as fast.
+- **Restoring a scroll position** re-applies it for a short while, because images and diagrams finish loading late.
 - **Preview HTML** is memoised. React 19 rewrites `innerHTML` whenever the `dangerouslySetInnerHTML` object changes, which discards rendered Mermaid diagrams.
 - **Local images** are rewritten to `mdasset://localhost/<path>?v=<version>`. The protocol serves only image types, with `Cache-Control: no-store`. The version changes on every render, so Refresh always shows the current file. This replaces mdviewer's read-bytes-over-IPC-into-blob approach.
 - **File drops vs tab dragging.** On macOS, Tauri's file-drop handler claims *every* AppKit drag session in the webview, including HTML5 drags inside the page. It is kept so Finder drops arrive with real paths (`WindowEvent::DragDrop`), and tab dragging was rewritten with pointer events (`beginTabDrag` in App.jsx). Don't reintroduce HTML5 `draggable` tabs.

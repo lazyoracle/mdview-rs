@@ -14,6 +14,7 @@
 ### Fixed
 
 - Links to a section of another file now scroll to that section.
+- In-page and outline links now land on their heading in long documents with code blocks or images, instead of stopping well short. Very large documents take longer to lay out and zoom.
 - In split view, in-page and outline links no longer scroll the other pane.
 - Links and images with spaces or accented characters in their file names now work.
 - Mermaid diagrams no longer disappear when the interface updates, for example when opening a menu.

@@ -153,7 +153,7 @@ async function checkDiagramsSurviveRerender() {
 
 async function checkNavigation(outputDir) {
   const filler = Array.from({ length: 60 }, (_, i) => `Filler line ${i}.`).join('\n\n');
-  const code = '```js\nconst a = 1;\n```';
+  const code = Array.from({ length: 30 }, () => `\`\`\`js\n${'const a = 1;\n'.repeat(12)}\`\`\``).join('\n\n');
   await api.writeFile(
     `${outputDir}/nav-a.md`,
     `# Nav A\n\n[to target](#target) [to b](nav-b.md#part) [spaces](<nav with spaces.md>) [gone](nav-gone.md)\n\n${filler}\n\n${code}\n\n## Target\n\n${filler}\n`
