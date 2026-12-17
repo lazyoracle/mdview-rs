@@ -119,25 +119,168 @@ async function runSmokeTest(outputDir) {
     document.querySelectorAll('[data-pane-id="left"] .tab').length === 2);
 }
 
+const pane = (id) => document.querySelector(`[data-pane-id="${id}"]`);
+const tabNames = (id) => Array.from(pane(id).querySelectorAll('.tab span'), (tab) => tab.textContent);
+const activeTab = (id) => pane(id).querySelector('.tab.is-active span')?.textContent;
+const body = (id) => pane(id).querySelector('.document-body');
+const link = (id, text) =>
+  Array.from(pane(id).querySelectorAll('.markdown-preview a')).find((anchor) => anchor.textContent === text);
+const click = (element, init = {}) =>
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+const historyButton = (id, title) => pane(id).querySelector(`[title^="${title}"]`);
+const press = (key) => window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true }));
+
+// Distance of a heading from the top of its pane.
+const offset = (id, heading) =>
+  pane(id).querySelector(`#${heading}`).getBoundingClientRect().top - body(id).getBoundingClientRect().top;
+const atHeading = (id, heading) => Math.abs(offset(id, heading) - 16) < 4;
+const near = (id, scrollTop) => Math.abs(body(id).scrollTop - scrollTop) < 4;
+const showing = (id, name) => activeTab(id) === name && pane(id).querySelector('.markdown-preview');
+
+async function scrollTo(id, top) {
+  body(id).scrollTop = top;
+  body(id).dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  await sleep(150);
+}
+
+async function checkDiagramsSurviveRerender() {
+  document.querySelector('[title="Help"]')?.click();
+  await sleep(200);
+  if (!document.querySelector('.mermaid-block svg')) throw new Error('a re-render threw away the Mermaid diagram');
+  document.body.click();
+  await sleep(100);
+}
+
+async function checkNavigation(outputDir) {
+  const filler = Array.from({ length: 60 }, (_, i) => `Filler line ${i}.`).join('\n\n');
+  const code = Array.from({ length: 30 }, () => `\`\`\`js\n${'const a = 1;\n'.repeat(12)}\`\`\``).join('\n\n');
+  await api.writeFile(
+    `${outputDir}/nav-a.md`,
+    `# Nav A\n\n[to target](#target) [to b](nav-b.md#part) [spaces](<nav with spaces.md>) [gone](nav-gone.md)\n\n${filler}\n\n${code}\n\n## Target\n\n${filler}\n`
+  );
+  await api.writeFile(`${outputDir}/nav-b.md`, `# Nav B\n\n[home](nav-a.md)\n\n${filler}\n\n## Part\n\n${filler}\n`);
+  await api.writeFile(`${outputDir}/nav with spaces.md`, '# Spaces\n');
+
+  // Start from one unsplit pane.
+  document.querySelector('[title="Close Empty Pane"]')?.click();
+  emitForTest('files:open', [`${outputDir}/nav-a.md`]);
+  await waitFor('nav-a.md to open', () => showing('left', 'nav-a.md'));
+  const tabCount = tabNames('left').length;
+
+  // In-document link, then back and forward with the buttons.
+  await scrollTo('left', 40);
+  click(link('left', 'to target'));
+  await waitFor('the anchor link to reach its heading', () => atHeading('left', 'target'));
+  click(historyButton('left', 'Back'));
+  await waitFor('back to restore the position', () => near('left', 40));
+  click(historyButton('left', 'Forward'));
+  await waitFor('forward to return to the heading', () => atHeading('left', 'target'));
+
+  // A link to another document replaces the tab and lands on its section.
+  await scrollTo('left', 80);
+  click(link('left', 'to b'));
+  await waitFor('nav-b.md#part', () => showing('left', 'nav-b.md') && atHeading('left', 'part'));
+  if (tabNames('left').length !== tabCount) throw new Error(`link opened a new tab: ${tabNames('left')}`);
+  press('[');
+  await waitFor('⌘[ to return to nav-a.md where it was', () => showing('left', 'nav-a.md') && near('left', 80));
+  press(']');
+  await waitFor('⌘] to return to nav-b.md', () => showing('left', 'nav-b.md') && atHeading('left', 'part'));
+  window.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true }));
+  await waitFor('the mouse back button', () => showing('left', 'nav-a.md'));
+
+  click(link('left', 'spaces'));
+  await waitFor('a link with spaces', () => showing('left', 'nav with spaces.md'));
+  press('[');
+  await waitFor('back from the spaced file', () => showing('left', 'nav-a.md'));
+
+  click(link('left', 'gone'));
+  await waitFor('a status for the missing file', () =>
+    document.querySelector('.statusbar').textContent.includes("Can't open nav-gone.md: file not found"));
+  if (activeTab('left') !== 'nav-a.md') throw new Error('a missing link changed the document');
+
+  // ⌘-click keeps the current tab.
+  click(link('left', 'to b'), { metaKey: true });
+  await waitFor('⌘-click to open a second tab', () => showing('left', 'nav-b.md'));
+  if (tabNames('left').length !== tabCount + 1) throw new Error(`⌘-click: ${tabNames('left')}`);
+  press('[');
+  await waitFor('back to the first tab', () => showing('left', 'nav-a.md'));
+
+  // A tab with unsaved edits is never replaced.
+  const clickAction = (label) =>
+    Array.from(pane('left').querySelectorAll('.document-actions button'))
+      .find((button) => button.textContent.trim() === label)
+      .click();
+  clickAction('Edit');
+  await waitFor('the editor', () => pane('left').querySelector('.editor'));
+  const editor = pane('left').querySelector('.editor');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value}\nunsaved\n`);
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(100);
+  clickAction('View');
+  await waitFor('the preview', () => link('left', 'spaces'));
+  click(link('left', 'spaces'));
+  await waitFor('the link to open beside the edited tab', () => showing('left', 'nav with spaces.md'));
+  if (!tabNames('left').includes('nav-a.md')) throw new Error('an edited tab was replaced');
+  press('[');
+  await waitFor('back to the edited document', () => showing('left', 'nav-a.md'));
+  clickAction('Revert');
+
+  // Closing a tab, then going back, reopens it.
+  press(']');
+  await waitFor('forward to the spaced file', () => showing('left', 'nav with spaces.md'));
+  pane('left').querySelector('.tab.is-active svg').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await waitFor('the tab to close', () => !tabNames('left').includes('nav with spaces.md'));
+  press('[');
+  await waitFor('back to reopen the closed file', () => showing('left', 'nav with spaces.md'));
+
+  // A file that was deleted is skipped. History here ends: nav-a, spaces.
+  pane('left').querySelector('.tab.is-active svg').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await waitFor('the tab to close again', () => !tabNames('left').includes('nav with spaces.md'));
+  await invoke('visual_test_remove', { name: 'nav with spaces.md' });
+  press('[');
+  await waitFor('a message naming the deleted file', () =>
+    document.querySelector('.statusbar').textContent.includes('Skipped nav with spaces.md: file not found'));
+  if (!activeTab('left')) throw new Error('skipping a deleted file left the pane empty');
+
+  // Each pane has its own history, and anchors stay in their own pane.
+  emitForTest('files:open', [`${outputDir}/nav-a.md`]);
+  await waitFor('nav-a.md', () => showing('left', 'nav-a.md'));
+  const tab = pane('left').querySelector('.tab.is-active');
+  tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 80 }));
+  await waitFor('the tab menu', () => document.querySelector('.tab-context-menu'));
+  Array.from(document.querySelectorAll('.tab-context-menu button'))
+    .find((button) => button.textContent === 'Split Right')
+    .click();
+  await waitFor('nav-a.md in both panes', () => pane('right') && showing('right', 'nav-a.md'));
+  if (!historyButton('right', 'Back').disabled) throw new Error('a new pane already had history');
+  await scrollTo('left', 0);
+  await scrollTo('right', 0);
+  click(link('right', 'to target'));
+  await waitFor('the right pane to reach the heading', () => atHeading('right', 'target'));
+  if (!near('left', 0)) throw new Error('an anchor in the right pane scrolled the left pane');
+  await invoke('visual_test_capture', { name: 'navigation-split.png' });
+  click(historyButton('right', 'Back'));
+  await waitFor('the right pane to go back', () => near('right', 0));
+  if (!near('left', 0)) throw new Error('going back in the right pane moved the left pane');
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
-  const savedAccent = (await api.getSettings()).accent ?? 'green';
   try {
     await waitForContent();
-    await chooseAccent('green');
     await setTheme('light');
     await invoke('visual_test_capture', { name: 'light.png' });
     await setTheme('dark');
     await invoke('visual_test_capture', { name: 'dark.png' });
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
+    await checkDiagramsSurviveRerender();
     await checkAccents();
     await runSmokeTest(outputDir);
-    await api.setAccent(savedAccent);
+    await checkNavigation(outputDir);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
-    await api.setAccent(savedAccent);
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });
   }
 }

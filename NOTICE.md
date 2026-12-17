@@ -10,10 +10,11 @@ Files taken from mdviewer, then modified for this port:
 
 | File | Changes |
 | --- | --- |
-| `src/App.jsx` | Uses the Tauri bridge in `src/api.js`. Loads local images through `mdasset://`. Images load immediately, so PDF export includes them. Tab dragging uses pointer events. Adds menu zoom, PDF and pinch handlers. MDView branding. |
+| `src/App.jsx` | Uses the Tauri bridge in `src/api.js`. Loads local images through `mdasset://`. Images load immediately, so PDF export includes them. Tab dragging uses pointer events. Panes have back/forward history, and links open in the current tab. Adds menu zoom, PDF and pinch handlers. MDView branding. |
 | `src/styles.css` | Adds styles for tab dragging, find highlights, printed backgrounds and theme colour presets. |
 | `index.html`, `vite.config.mjs` | The CSP moved to `tauri.conf.json`; new title. |
-| `docs/examples/*.md`, `docs/screenshot.png` | Test fixtures, unchanged except for frontmatter added to `visual-test.md`. |
+| `docs/examples/*.md` | Test fixtures, unchanged except for frontmatter added to `visual-test.md`. |
+| `docs/screenshot.png` | Retaken from MDView. |
 | `scripts/release-notes.mjs` | Unchanged. |
 | `scripts/visual-test.mjs` | Rewritten to drive the Tauri binary. |
 | `CHANGELOG.md` | Upstream history kept; MDView entries added on top. |

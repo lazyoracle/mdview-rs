@@ -18,6 +18,8 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronLeft,
@@ -49,6 +51,8 @@ import 'highlight.js/styles/github.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
 import { renderFrontmatter } from './frontmatter.js';
+import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
+import { usePaneNavigation } from './usePaneNavigation.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
 import { runVisualTestIfRequested } from './visualTest.js';
 
@@ -118,30 +122,9 @@ function getStoredSidebarWidth() {
   return clamp(value, SIDEBAR_MIN_WIDTH, getSidebarMaxWidth());
 }
 
-function normalizePath(filePath) {
-  const parts = [];
-  for (const part of filePath.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  return `/${parts.join('/')}`;
-}
-
-function fileUrlFromPath(filePath) {
-  return `file://${filePath.split('/').map(encodeURIComponent).join('/')}`;
-}
-
 function createAssetVersion() {
   assetVersionCounter += 1;
   return `${Date.now()}-${assetVersionCounter}`;
-}
-
-function splitFileUrl(value) {
-  const withoutScheme = value.replace(/^file:\/\//, '');
-  const hashIndex = withoutScheme.indexOf('#');
-  const pathPart = hashIndex >= 0 ? withoutScheme.slice(0, hashIndex) : withoutScheme;
-  return decodeURIComponent(pathPart);
 }
 
 function isMarkdownFile(filePath) {
@@ -164,33 +147,9 @@ function dirname(filePath) {
   return index <= 0 ? '/' : filePath.slice(0, index);
 }
 
-function resolveLocalReference(rawHref, baseDirectory) {
-  if (!rawHref || /^(https?:|mailto:|data:|#)/i.test(rawHref)) return rawHref;
-  if (/^file:\/\//i.test(rawHref)) return rawHref;
-  const [withoutHash, hash = ''] = rawHref.split('#');
-  const [withoutQuery, query = ''] = withoutHash.split('?');
-  const resolvedPath = withoutQuery.startsWith('/')
-    ? normalizePath(withoutQuery)
-    : normalizePath(`${baseDirectory}/${withoutQuery}`);
-  const querySuffix = query ? `?${query}` : '';
-  const hashSuffix = hash ? `#${hash}` : '';
-  return `${fileUrlFromPath(resolvedPath)}${querySuffix}${hashSuffix}`;
-}
-
 function localPathFromFileUrl(value) {
   const fileUrl = new URL(value);
   return decodeURIComponent(fileUrl.pathname);
-}
-
-function slugify(value) {
-  const slug = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{Letter}\p{Number}\s-]/gu, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return slug || 'heading';
 }
 
 function createMarkdownRenderer() {
@@ -301,6 +260,34 @@ function renderMarkdown(content, filePath, assetVersion) {
   return { html, headings: env.headings };
 }
 
+function describeError(error) {
+  const message = String(error?.message ?? error);
+  return /os error 2\b/.test(message) ? 'file not found' : message;
+}
+
+async function loadDocument(filePath) {
+  const loaded = await api.readFile(filePath);
+  const assetVersion = createAssetVersion();
+  const rendered = renderMarkdown(loaded.content, loaded.path, assetVersion);
+  return {
+    id: `${loaded.path}:${Date.now()}:${Math.random().toString(36).slice(2)}`,
+    path: loaded.path,
+    name: loaded.name,
+    directory: loaded.directory,
+    content: loaded.content,
+    savedContent: loaded.content,
+    mtimeMs: loaded.mtimeMs,
+    assetVersion,
+    html: rendered.html,
+    headings: rendered.headings,
+    isEditing: false,
+    dirty: false,
+    externalChanged: false,
+    deleted: false,
+    error: null
+  };
+}
+
 function createInitialPanes() {
   return [
     { id: 'left', title: 'Left', tabs: [], activeId: null },
@@ -390,36 +377,57 @@ function App() {
       }
 
       try {
-        const loaded = await api.readFile(filePath);
-        const id = `${loaded.path}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-        const assetVersion = createAssetVersion();
-        const rendered = renderMarkdown(loaded.content, loaded.path, assetVersion);
-        const doc = {
-          id,
-          path: loaded.path,
-          name: loaded.name,
-          directory: loaded.directory,
-          content: loaded.content,
-          savedContent: loaded.content,
-          mtimeMs: loaded.mtimeMs,
-          assetVersion,
-          html: rendered.html,
-          headings: rendered.headings,
-          isEditing: false,
-          dirty: false,
-          externalChanged: false,
-          deleted: false,
-          error: null
-        };
+        const doc = await loadDocument(filePath);
         setDocuments((current) => [...current, doc]);
-        ensurePaneHasTab(targetPaneId, id);
-        setStatus(`Opened ${loaded.name}`);
+        ensurePaneHasTab(targetPaneId, doc.id);
+        setStatus(`Opened ${doc.name}`);
       } catch (error) {
-        setStatus(`Open failed: ${error.message}`);
+        setStatus(`Open failed: ${describeError(error)}`);
       }
     }
     refreshRecentFiles();
   }, [activePaneId, docsByPath, ensurePaneHasTab, panes, refreshRecentFiles]);
+
+  // Shows a document in a pane for link and history navigation. Unlike
+  // openPaths it stays in that pane, and reuses the current tab unless that
+  // tab holds unsaved work.
+  const latest = useRef({ panes, documents });
+  latest.current = { panes, documents };
+
+  const showInPane = useCallback(async (paneId, filePath, { newTab = false } = {}) => {
+    const replacedId = newTab ? null : latest.current.panes.find((pane) => pane.id === paneId)?.activeId;
+    let doc = latest.current.documents.find((candidate) => candidate.path === filePath);
+    if (doc?.deleted && !doc.dirty) return 'file not found';
+    if (!doc) {
+      try {
+        doc = await loadDocument(filePath);
+      } catch (error) {
+        return describeError(error);
+      }
+      setDocuments((current) => [...current, doc]);
+      refreshRecentFiles();
+    }
+    const replaced = latest.current.documents.find((candidate) => candidate.id === replacedId);
+    const replaceable = replaced && !replaced.dirty && !replaced.isEditing;
+    setPanes((current) => {
+      const next = current.map((pane) => {
+        if (pane.id !== paneId) return pane;
+        if (pane.tabs.includes(doc.id)) return { ...pane, activeId: doc.id };
+        const tabs = replaceable && pane.tabs.includes(replaced.id)
+          ? pane.tabs.map((id) => (id === replaced.id ? doc.id : id))
+          : [...pane.tabs, doc.id];
+        return { ...pane, tabs, activeId: doc.id };
+      });
+      if (replaceable && !next.some((pane) => pane.tabs.includes(replaced.id))) {
+        setDocuments((currentDocs) => currentDocs.filter((candidate) => candidate.id !== replaced.id));
+      }
+      return next;
+    });
+    setActivePaneId(paneId);
+    return null;
+  }, [refreshRecentFiles]);
+
+  const nav = usePaneNavigation({ panes: visiblePanes, docsById, show: showInPane, setStatus });
 
   const openDialog = useCallback(async () => {
     const filePaths = await api.openFilesDialog();
@@ -503,6 +511,7 @@ function App() {
   }, [activeDoc?.id, activePaneId]);
 
   const closeEmptyPane = useCallback((paneId) => {
+    if (paneId === 'left') nav.movePane('right', 'left');
     setPanes((currentPanes) => {
       const [left, right] = currentPanes;
       if (paneId === 'left' && left.tabs.length === 0) {
@@ -521,7 +530,7 @@ function App() {
     });
     setShowSplit(false);
     setActivePaneId('left');
-  }, []);
+  }, [nav.movePane]);
 
   const splitTabToPane = useCallback((docId, targetPaneId) => {
     if (!docId) return;
@@ -751,7 +760,7 @@ function App() {
     });
   }, [updateDocument]);
 
-  const handlePreviewClick = useCallback((event, doc) => {
+  const handlePreviewClick = useCallback((event, paneId) => {
     const anchor = event.target.closest('a');
     if (!anchor) return;
     const href = anchor.getAttribute('href');
@@ -759,14 +768,14 @@ function App() {
     event.preventDefault();
 
     if (href.startsWith('#')) {
-      document.getElementById(href.slice(1))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      nav.jumpTo(paneId, headingIds(href.slice(1)));
       return;
     }
 
     if (href.startsWith('file://')) {
-      const localPath = splitFileUrl(href);
-      if (isMarkdownFile(localPath)) {
-        openPaths([localPath], activePaneId);
+      const target = parseFileUrl(href);
+      if (isMarkdownFile(target.path)) {
+        nav.followLink(paneId, target, { newTab: event.metaKey });
       } else {
         api.openPathOrUrl(href);
       }
@@ -774,7 +783,7 @@ function App() {
     }
 
     api.openPathOrUrl(href);
-  }, [activePaneId, openPaths]);
+  }, [nav.followLink, nav.jumpTo]);
 
   const runFind = useCallback((direction = 1, findNext = false) => {
     if (!searchText.trim()) {
@@ -915,6 +924,11 @@ function App() {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
+      if (event.metaKey && !event.ctrlKey && !event.altKey && (event.key === '[' || event.key === ']')) {
+        event.preventDefault();
+        nav.step(activePaneId, event.key === '[' ? -1 : 1);
+        return;
+      }
       if (!event.ctrlKey) return;
       const key = event.key.toLowerCase();
       if (key === 'o') {
@@ -942,7 +956,24 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [closeTab, openDialog, saveDocument, updateZoom, zoom]);
+  }, [activePaneId, closeTab, nav.step, openDialog, saveDocument, updateZoom, zoom]);
+
+  useEffect(() => {
+    // Mouse back and forward buttons act on the pane under the pointer.
+    const handleButton = (event) => {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      if (event.type !== 'mouseup') return;
+      const paneId = event.target.closest?.('[data-pane-id]')?.dataset.paneId ?? activePaneId;
+      nav.step(paneId, event.button === 3 ? -1 : 1);
+    };
+    window.addEventListener('mousedown', handleButton);
+    window.addEventListener('mouseup', handleButton);
+    return () => {
+      window.removeEventListener('mousedown', handleButton);
+      window.removeEventListener('mouseup', handleButton);
+    };
+  }, [activePaneId, nav.step]);
 
   // Files dropped from Finder are handled natively and arrive as `files:open`.
 
@@ -1075,7 +1106,7 @@ function App() {
                       className="outline-link"
                       style={{ paddingLeft: `${8 + (heading.level - 1) * 12}px` }}
                       type="button"
-                      onClick={() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+                      onClick={() => nav.jumpTo(activePane.id, [heading.id])}
                     >
                       {heading.text}
                     </button>
@@ -1148,7 +1179,12 @@ function App() {
                 onCopyPath={() => paneDoc && api.writeClipboard(paneDoc.path)}
                 onPrint={() => api.print()}
                 onPdf={() => paneDoc && api.printPdf({ defaultPath: pdfNameFromMarkdownName(paneDoc.name) })}
-                onPreviewClick={handlePreviewClick}
+                onPreviewClick={(event) => handlePreviewClick(event, pane.id)}
+                canGoBack={nav.canStep(pane.id, -1)}
+                canGoForward={nav.canStep(pane.id, 1)}
+                onBack={() => nav.step(pane.id, -1)}
+                onForward={() => nav.step(pane.id, 1)}
+                onScroll={(scrolled, scrollTop) => nav.onScroll(pane.id, scrolled, scrollTop)}
               />
             );
           })}
@@ -1240,9 +1276,17 @@ function Pane({
   onCopyPath,
   onPrint,
   onPdf,
-  onPreviewClick
+  onPreviewClick,
+  canGoBack,
+  canGoForward,
+  onBack,
+  onForward,
+  onScroll
 }) {
   const paneRef = useRef(null);
+  // React rewrites innerHTML whenever this object changes, which would throw
+  // away rendered diagrams on every re-render.
+  const previewHtml = useMemo(() => ({ __html: doc?.html }), [doc?.html]);
 
   useEffect(() => {
     if (!doc || doc.isEditing) return undefined;
@@ -1280,6 +1324,14 @@ function Pane({
       onMouseDown={onActivatePane}
     >
       <div className="tabbar">
+        <div className="history-buttons">
+          <ToolbarButton title="Back (⌘[)" disabled={!canGoBack} onClick={onBack}>
+            <ArrowLeft size={16} />
+          </ToolbarButton>
+          <ToolbarButton title="Forward (⌘])" disabled={!canGoForward} onClick={onForward}>
+            <ArrowRight size={16} />
+          </ToolbarButton>
+        </div>
         <div className="tabs">
           {pane.tabs.map((docId) => {
             const tabDoc = docsById.get(docId);
@@ -1377,7 +1429,11 @@ function Pane({
 
           {doc.error && <div className="error-banner">{doc.error}</div>}
 
-          <div className="document-body" style={{ '--preview-zoom': zoom }}>
+          <div
+            className="document-body"
+            style={{ '--preview-zoom': zoom }}
+            onScroll={(event) => event.target === event.currentTarget && onScroll(doc, event.currentTarget.scrollTop)}
+          >
             {doc.isEditing ? (
               <textarea
                 className="editor"
@@ -1389,8 +1445,8 @@ function Pane({
               <article
                 key={`${doc.id}:${theme}:${doc.assetVersion}`}
                 className="markdown-preview"
-                onClick={(event) => onPreviewClick(event, doc)}
-                dangerouslySetInnerHTML={{ __html: doc.html }}
+                onClick={onPreviewClick}
+                dangerouslySetInnerHTML={previewHtml}
               />
             )}
           </div>

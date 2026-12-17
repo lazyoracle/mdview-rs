@@ -98,6 +98,7 @@ fn main() {
             commands::visual_test_capture,
             commands::visual_test_pdf,
             commands::visual_test_write_external,
+            commands::visual_test_remove,
             commands::visual_test_finish,
         ])
         .build(tauri::generate_context!())

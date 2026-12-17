@@ -414,9 +414,27 @@ body.is-dragging-tab * {
   color: #111111;
 }
 
+.history-buttons {
+  display: inline-flex;
+  gap: 2px;
+  padding: 0 4px 0 6px;
+}
+
+.history-buttons .icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 30px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.history-buttons .icon-button:disabled {
+  opacity: 0.35;
+}
+
 .tabbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   min-width: 0;
   border-bottom: 1px solid var(--line);
@@ -669,7 +687,6 @@ body.is-dragging-tab * {
   max-width: 100%;
   height: auto;
   border-radius: 6px;
-  content-visibility: auto;
 }
 
 .markdown-preview blockquote {
@@ -740,7 +757,6 @@ body.is-dragging-tab * {
   padding: 15px;
   overflow: auto;
   background: var(--pre-bg);
-  content-visibility: auto;
 }
 
 .markdown-preview pre.hljs code {
@@ -757,7 +773,6 @@ body.is-dragging-tab * {
   overflow-x: auto;
   background: var(--pre-bg);
   text-align: center;
-  content-visibility: auto;
 }
 
 .mermaid-block .mermaid {
@@ -894,12 +909,6 @@ body.is-dragging-tab * {
     color: #111111;
     font-size: 10pt;
     line-height: 1.45;
-  }
-
-  .markdown-preview img,
-  .markdown-preview pre.hljs,
-  .mermaid-block {
-    content-visibility: visible;
   }
 
   .markdown-preview h1,
