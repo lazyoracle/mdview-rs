@@ -169,6 +169,37 @@ async function checkTablesWrap() {
   if (narrow.length) throw new Error(`tables scroll sideways in a split pane: ${narrow}`);
 }
 
+async function checkCallouts() {
+  const preview = document.querySelector('.markdown-preview');
+  const types = Array.from(preview.querySelectorAll('.callout'), (callout) => callout.dataset.callout);
+  for (const type of ['note', 'tip', 'important', 'warning', 'caution', 'question', 'example', 'question', 'success', 'bug']) {
+    if (!types.includes(type)) throw new Error(`callouts: no ${type} callout in ${types}`);
+  }
+  if (preview.textContent.includes('[!')) throw new Error('callouts: a marker was left in the text');
+  if (!preview.querySelector('blockquote')) throw new Error('callouts: the ordinary block quote disappeared');
+  const folded = preview.querySelector('details[data-callout="question"]:not([open])');
+  // A folded callout is as tall as its title (the hidden body still reports a size).
+  const titleHeight = folded?.querySelector('summary').offsetHeight;
+  if (!folded || folded.offsetHeight > titleHeight + 4) throw new Error('callouts: the folded callout is not folded');
+  folded.querySelector('summary').click();
+  await waitFor('the callout to unfold', () => folded.open && folded.offsetHeight > titleHeight + 10);
+  folded.querySelector('summary').click();
+  await waitFor('the callout to fold again', () => !folded.open);
+
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    document.querySelector('.markdown-preview #callouts').scrollIntoView({ block: 'start' });
+    await sleep(300);
+    await invoke('visual_test_capture', { name: `callouts-${theme}.png` });
+  }
+  await setTheme('light');
+  document.querySelector('.markdown-preview #callouts').scrollIntoView({ block: 'start' });
+  document.querySelector('.document-body').scrollBy(0, 560);
+  await sleep(300);
+  await invoke('visual_test_capture', { name: 'callouts-nested.png' });
+  document.querySelector('.document-body').scrollTo(0, 0);
+}
+
 async function checkDiagramsSurviveRerender() {
   document.querySelector('[title="Help"]')?.click();
   await sleep(200);
@@ -302,6 +333,7 @@ export async function runVisualTestIfRequested() {
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
     await checkTablesWrap();
+    await checkCallouts();
     await checkDiagramsSurviveRerender();
     await checkAccents();
     await runSmokeTest(outputDir);

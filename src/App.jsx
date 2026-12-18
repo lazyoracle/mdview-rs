@@ -50,6 +50,7 @@ import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
+import { callouts } from './callouts.js';
 import { renderFrontmatter } from './frontmatter.js';
 import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
@@ -171,7 +172,7 @@ function createMarkdownRenderer() {
         return '';
       }
     }
-  }).use(tex, {
+  }).use(callouts).use(tex, {
     delimiters: 'all',
     mathFence: true,
     render(content, displayMode) {

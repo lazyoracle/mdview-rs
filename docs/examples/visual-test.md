@@ -37,6 +37,42 @@ This fixture checks **typography**, [links](https://example.com), inline code su
 | 1.1 | 1.2 | 1.3 | 1.4 | 1.5 | 1.6 | 1.7 | 1.8 | 1.9 | 1.10 | 1.11 | 1.12 |
 | 2.1 | 2.2 | 2.3 | 2.4 | 2.5 | 2.6 | 2.7 | 2.8 | 2.9 | 2.10 | 2.11 | 2.12 |
 
+## Callouts
+
+> [!NOTE]
+> Useful information that users should know, even when skimming content.
+
+> [!TIP]
+> Helpful advice for doing things better or more easily.
+
+> [!IMPORTANT]
+> Key information users need to know to achieve their goal.
+
+> [!WARNING]
+> Urgent info that needs immediate user attention to avoid problems.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes of certain actions.
+
+> [!question] Can callouts have **Markdown**, lists and code?
+> Yes, and they can be nested:
+>
+> - a list item with `inline code`
+> - a second item
+>
+> > [!example] A nested callout
+> > ```js
+> > console.log('inside two callouts');
+> > ```
+
+> [!faq]- Are callouts foldable? (starts folded)
+> Yes! In a foldable callout, the contents are hidden when the callout is collapsed.
+
+> [!success]+ Folded callouts can start open
+> Like this one.
+
+> [!bug] Title-only callout
+
 ## Mathematics
 
 Inline math: $E = mc^2$.
