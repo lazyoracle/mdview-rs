@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Table text now wraps within the page width instead of scrolling sideways. As on GitHub, a table only scrolls when its whole words can't fit, and long links and code break instead of forcing a scroll.
+
 ## v0.3.0 - 2026-12-18
 
 ### Added

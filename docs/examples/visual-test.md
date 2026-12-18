@@ -22,6 +22,21 @@ This fixture checks **typography**, [links](https://example.com), inline code su
 | Theme | Light and dark | Text, borders, headers, links, and code have sufficient contrast | Tables must never rely on a horizontal scrollbar in a PDF |
 | Tabs | Mouse interaction | Middle-click closes the selected tab | Ordinary left-click still activates it |
 
+## Long text table
+
+| Feature | Description | Notes |
+| --- | --- | --- |
+| Wrapping | Long descriptive text should wrap onto several lines inside its cell instead of making the whole table scroll sideways, which is what readers expect from GitHub and VS Code. | Short note |
+| Links | A long link such as https://example.com/a/very/long/path/that/keeps/going/and/going/with/no/natural/break/points/at/all?query=1 must not force scrolling either. | `a_long_inline_code_identifier_that_cannot_wrap_naturally` |
+| Mixed | Cells that are short stay compact, and the long ones share the rest of the width between them. | Another fairly long note that has to wrap as well, so that two columns compete for space. |
+
+## Many columns
+
+| One | Two | Three | Four | Five | Six | Seven | Eight | Nine | Ten | Eleven | Twelve |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.1 | 1.2 | 1.3 | 1.4 | 1.5 | 1.6 | 1.7 | 1.8 | 1.9 | 1.10 | 1.11 | 1.12 |
+| 2.1 | 2.2 | 2.3 | 2.4 | 2.5 | 2.6 | 2.7 | 2.8 | 2.9 | 2.10 | 2.11 | 2.12 |
+
 ## Mathematics
 
 Inline math: $E = mc^2$.

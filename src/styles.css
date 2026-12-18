@@ -704,8 +704,7 @@ body.is-dragging-tab * {
 }
 
 .markdown-table-wrapper table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   margin: 0;
   border-collapse: collapse;
 }
@@ -714,6 +713,13 @@ body.is-dragging-tab * {
 .markdown-table-wrapper td {
   border: 1px solid var(--line);
   padding: 8px 10px;
+  overflow-wrap: break-word;
+}
+
+/* Words stay whole where they can; long links and identifiers may break. */
+.markdown-table-wrapper a,
+.markdown-table-wrapper code {
+  overflow-wrap: anywhere;
 }
 
 .markdown-table-wrapper th {
