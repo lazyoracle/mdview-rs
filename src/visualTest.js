@@ -143,6 +143,32 @@ async function scrollTo(id, top) {
   await sleep(150);
 }
 
+// Tables wrap their text instead of scrolling sideways. Only a table whose whole
+// words can't fit may scroll, as on GitHub: in a narrow pane that is the 12-column
+// and the unbreakable-word tables, but never the one with long text.
+async function checkTablesWrap() {
+  const scrolling = () =>
+    Array.from(document.querySelectorAll('.markdown-table-wrapper'))
+      .filter((wrapper) => wrapper.scrollWidth > wrapper.clientWidth + 1)
+      .map((wrapper) => `${wrapper.previousElementSibling?.textContent ?? 'table'} (${wrapper.scrollWidth} > ${wrapper.clientWidth})`);
+  const show = async (name) => {
+    document.querySelector('#long-text-table')?.scrollIntoView({ block: 'start' });
+    await sleep(300);
+    await invoke('visual_test_capture', { name });
+  };
+  await show('tables-wide.png');
+  if (scrolling().length) throw new Error(`tables scroll sideways: ${scrolling()}`);
+  document.querySelector('[title="Split View"]').click();
+  await waitFor('a narrower pane', () => document.querySelector('.workspace.is-split'));
+  await sleep(300);
+  await show('tables-narrow.png');
+  const narrow = scrolling().filter((name) => name.startsWith('Long text table'));
+  document.querySelector('[title="Split View"]').click();
+  await waitFor('a single pane', () => !document.querySelector('.workspace.is-split'));
+  document.querySelector('.document-body').scrollTo(0, 0);
+  if (narrow.length) throw new Error(`tables scroll sideways in a split pane: ${narrow}`);
+}
+
 async function checkDiagramsSurviveRerender() {
   document.querySelector('[title="Help"]')?.click();
   await sleep(200);
@@ -275,6 +301,7 @@ export async function runVisualTestIfRequested() {
     await invoke('visual_test_capture', { name: 'dark.png' });
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
+    await checkTablesWrap();
     await checkDiagramsSurviveRerender();
     await checkAccents();
     await runSmokeTest(outputDir);
