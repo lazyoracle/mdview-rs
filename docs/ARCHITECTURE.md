@@ -6,6 +6,7 @@ MDView has two halves: a **web renderer** (`src/`) running in WKWebView and a **
 src/
   App.jsx        mdviewer UI: tabs, panes, outline, editor, markdown-it/KaTeX/Mermaid rendering
   api.js         window.mdviewer-compatible bridge → Tauri commands/events
+  callouts.js    > [!NOTE] block quotes → callouts (markdown-it plugin); callout-icons.js has their SVGs
   frontmatter.js YAML frontmatter → table, before markdown-it runs
   accents.js     theme colour presets (styles.css takes its hue from them)
   usePaneNavigation.js  per-pane back/forward and scroll restoring

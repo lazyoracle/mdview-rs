@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Callouts: GitHub alerts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) and Obsidian callouts, with their other types and aliases, custom titles, `+` and `-` folding, and nesting.
+
 ### Fixed
 
 - Table text now wraps within the page width instead of scrolling sideways. As on GitHub, a table only scrolls when its whole words can't fit, and long links and code break instead of forcing a scroll.
