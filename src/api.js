@@ -52,6 +52,7 @@ export const api = {
   setZoom: (zoom) => invoke('set_zoom', { zoom }),
   setTheme: (theme) => invoke('set_theme', { theme }),
   setAccent: (accent) => invoke('set_accent', { accent }),
+  removeRecentFile: (path) => invoke('remove_recent_file', { path }),
   checkForUpdates: () => invoke('check_for_updates'),
   loadUserCss: () => invoke('load_user_css'),
   readFile: (path) => invoke('read_file', { path }),

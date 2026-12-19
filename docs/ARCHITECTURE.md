@@ -11,6 +11,7 @@ src/
   accents.js     theme colour presets (styles.css takes its hue from them)
   usePaneNavigation.js  per-pane back/forward and scroll restoring
   history.js     back/forward history rules
+  layout.js      split-pane sizing rules and saved-number parsing
   links.js       hrefs → file paths and heading ids
   find.js        find-in-page (CSS Custom Highlight API)
   visualTest.js  visual + functional test driver (MDVIEWER_VISUAL_TEST_DIR)
@@ -35,6 +36,7 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 
 ## Decisions and gotchas
 
+- **The visual test has its own webview storage** (`profile_identifier`, macOS 14+), so its saved layout (localStorage) can't mix with `npm run dev`'s.
 - **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
 - **Don't add `content-visibility: auto` to the preview.** Off-screen blocks then have no real height, and smooth scrolls to a heading miss by thousands of pixels in long documents. It does make layout of very large files about twice as fast.
 - **Restoring a scroll position** re-applies it for a short while, because images and diagrams finish loading late.

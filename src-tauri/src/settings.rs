@@ -137,6 +137,23 @@ impl Settings {
         self.save()
     }
 
+    pub fn remove_recent_file(&mut self, file: &str) -> io::Result<Value> {
+        let recent: Vec<Value> = self
+            .data
+            .get("recentFiles")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|v| v.as_str() != Some(file))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.data.insert("recentFiles".into(), Value::Array(recent));
+        self.save()
+    }
+
     fn save(&self) -> io::Result<Value> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
@@ -195,6 +212,32 @@ mod tests {
         assert_eq!(recent.len(), MAX_RECENT_FILES);
         assert_eq!(recent[0], json!("/tmp/10.md"));
         assert_eq!(recent.iter().filter(|v| *v == "/tmp/10.md").count(), 1);
+    }
+
+    #[test]
+    fn removes_one_recent_file_and_keeps_the_rest_in_order() {
+        let (dir, mut settings) = temp_settings();
+        for name in ["a", "b", "c"] {
+            settings
+                .add_recent_file(Path::new(&format!("/tmp/{name}.md")))
+                .unwrap();
+        }
+        let snap = settings.remove_recent_file("/tmp/b.md").unwrap();
+        assert_eq!(snap["recentFiles"], json!(["/tmp/c.md", "/tmp/a.md"]));
+
+        let reloaded = Settings::load(dir.path().join("settings.json"), &[]);
+        assert_eq!(
+            reloaded.snapshot()["recentFiles"],
+            json!(["/tmp/c.md", "/tmp/a.md"])
+        );
+    }
+
+    #[test]
+    fn removing_an_unknown_recent_file_changes_nothing() {
+        let (_dir, mut settings) = temp_settings();
+        settings.add_recent_file(Path::new("/tmp/a.md")).unwrap();
+        let snap = settings.remove_recent_file("/tmp/never-opened.md").unwrap();
+        assert_eq!(snap["recentFiles"], json!(["/tmp/a.md"]));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 // Pass --skip-build to reuse an existing `tauri build --no-bundle` binary.
 import { spawn } from 'node:child_process';
 import { mkdir, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -25,6 +26,11 @@ if (!process.argv.includes('--skip-build')) {
 }
 
 await rm(outputDir, { recursive: true, force: true });
+// The webview's saved layout (localStorage) lives in a store of its own, named by
+// the 16 bytes in state.rs. Delete it so every run is a first launch; WebKit
+// saves lazily, so the app can't reliably clean up after itself.
+const storeId = Buffer.from('mdview-vtest-001').toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+await rm(path.join(os.homedir(), 'Library', 'WebKit', 'mdview-rs', 'WebsiteDataStore', storeId), { recursive: true, force: true });
 await mkdir(outputDir, { recursive: true });
 
 const exitCode = await run(binary, [fixture], { ...process.env, MDVIEWER_VISUAL_TEST_DIR: outputDir });

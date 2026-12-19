@@ -12,6 +12,8 @@ use tauri::{
 };
 
 pub const MAIN_WINDOW: &str = "main";
+// 16 bytes naming the webview data store used by the visual test (macOS 14+).
+const VISUAL_TEST_DATA_STORE: [u8; 16] = *b"mdview-vtest-001";
 pub const LIGHT_BACKGROUND: (u8, u8, u8) = (0xf4, 0xf5, 0xf2);
 pub const DARK_BACKGROUND: (u8, u8, u8) = (0x17, 0x1a, 0x18);
 
@@ -99,7 +101,13 @@ pub fn ensure_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let (r, g, b) = state.background();
 
     let nav_app = app.clone();
-    let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+    let mut builder =
+        WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()));
+    if state.visual_test_dir.is_some() {
+        // Keep the test's saved layout (localStorage) apart from the installed app's.
+        builder = builder.profile_identifier(VISUAL_TEST_DATA_STORE);
+    }
+    let window = builder
         .title("MDView")
         .inner_size(1320.0, 880.0)
         .min_inner_size(860.0, 560.0)
