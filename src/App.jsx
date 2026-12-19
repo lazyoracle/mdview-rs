@@ -22,6 +22,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Columns2,
@@ -52,6 +53,7 @@ import './styles.css';
 import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';
 import { renderFrontmatter } from './frontmatter.js';
+import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
@@ -73,6 +75,9 @@ const SIDEBAR_DEFAULT_WIDTH = 260;
 const SIDEBAR_MIN_WIDTH = 190;
 const SIDEBAR_MAX_WIDTH = 460;
 const SIDEBAR_KEYBOARD_STEP = 16;
+const SPLIT_RATIO_STORAGE_KEY = 'mdviewer.splitRatio';
+const SPLIT_KEYBOARD_STEP = 0.02;
+const OUTLINE_COLLAPSED_STORAGE_KEY = 'mdviewer.outlineCollapsed';
 const WORKSPACE_MIN_WIDTH = 320;
 let mermaidModulePromise = null;
 let assetVersionCounter = 0;
@@ -118,8 +123,7 @@ function getSidebarMaxWidth() {
 
 function getStoredSidebarWidth() {
   if (typeof window === 'undefined') return SIDEBAR_DEFAULT_WIDTH;
-  const value = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
-  if (!Number.isFinite(value)) return SIDEBAR_DEFAULT_WIDTH;
+  const value = savedNumber(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY), SIDEBAR_DEFAULT_WIDTH);
   return clamp(value, SIDEBAR_MIN_WIDTH, getSidebarMaxWidth());
 }
 
@@ -318,6 +322,13 @@ function App() {
   const [showSplit, setShowSplit] = useState(false);
   const [showSidebar, setShowSidebar] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(getStoredSidebarWidth);
+  const [splitRatio, setSplitRatio] = useState(() =>
+    clamp(savedNumber(window.localStorage.getItem(SPLIT_RATIO_STORAGE_KEY), 0.5), 0.1, 0.9)
+  );
+  const workspaceRef = useRef(null);
+  const [outlineCollapsed, setOutlineCollapsed] = useState(
+    () => window.localStorage.getItem(OUTLINE_COLLAPSED_STORAGE_KEY) === 'true'
+  );
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
@@ -691,6 +702,43 @@ function App() {
     api.setAccent(nextAccent);
   }, []);
 
+  const updateSplitRatio = useCallback((nextRatio) => {
+    setSplitRatio(clampSplitRatio(nextRatio, workspaceRef.current?.getBoundingClientRect().width ?? 0));
+  }, []);
+
+  const handleSplitResizeStart = useCallback((event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const rect = workspaceRef.current.getBoundingClientRect();
+    const handlePointerMove = (moveEvent) => updateSplitRatio(ratioFromPointer(moveEvent.clientX, rect));
+    const handlePointerUp = () => {
+      document.body.classList.remove('is-resizing-split');
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+    document.body.classList.add('is-resizing-split');
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+  }, [updateSplitRatio]);
+
+  const handleSplitResizeKeyDown = useCallback((event) => {
+    const moves = { ArrowLeft: splitRatio - SPLIT_KEYBOARD_STEP, ArrowRight: splitRatio + SPLIT_KEYBOARD_STEP, Home: 0, End: 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    updateSplitRatio(moves[event.key]);
+  }, [splitRatio, updateSplitRatio]);
+
+  const removeRecentFile = useCallback(async (filePath) => {
+    try {
+      const settings = await api.removeRecentFile(filePath);
+      setRecentFiles(settings.recentFiles ?? []);
+    } catch (error) {
+      setStatus(`Could not remove from Recent: ${describeError(error)}`);
+    }
+  }, []);
+
   const updateSidebarWidth = useCallback((nextWidth) => {
     setSidebarWidth(clamp(nextWidth, SIDEBAR_MIN_WIDTH, getSidebarMaxWidth()));
   }, []);
@@ -822,6 +870,14 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
   }, [sidebarWidth]);
+
+  useEffect(() => {
+    window.localStorage.setItem(SPLIT_RATIO_STORAGE_KEY, String(splitRatio));
+  }, [splitRatio]);
+
+  useEffect(() => {
+    window.localStorage.setItem(OUTLINE_COLLAPSED_STORAGE_KEY, String(outlineCollapsed));
+  }, [outlineCollapsed]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1099,8 +1155,18 @@ function App() {
           {showSidebar && (
             <>
               <section className="sidebar-section">
-                <div className="section-title">Outline</div>
-                <nav className="outline">
+                <button
+                  className="section-title section-toggle outline-toggle"
+                  type="button"
+                  aria-expanded={!outlineCollapsed}
+                  aria-controls="outline-panel"
+                  title={outlineCollapsed ? 'Show Outline' : 'Hide Outline'}
+                  onClick={() => setOutlineCollapsed((current) => !current)}
+                >
+                  {outlineCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                  <span>Outline</span>
+                </button>
+                {!outlineCollapsed && <nav className="outline" id="outline-panel">
                   {activeHeadings.length ? activeHeadings.map((heading) => (
                     <button
                       key={heading.id}
@@ -1112,16 +1178,27 @@ function App() {
                       {heading.text}
                     </button>
                   )) : <div className="muted-line">No headings</div>}
-                </nav>
+                </nav>}
               </section>
               <section className="sidebar-section">
                 <div className="section-title">Recent</div>
                 <div className="recent-list">
                   {recentFiles.length ? recentFiles.map((filePath) => (
-                    <button key={filePath} type="button" onClick={() => openPaths([filePath], activePaneId)}>
-                      <span>{basename(filePath)}</span>
-                      <small>{dirname(filePath)}</small>
-                    </button>
+                    <div key={filePath} className="recent-item">
+                      <button className="recent-open" type="button" title={filePath} onClick={() => openPaths([filePath], activePaneId)}>
+                        <span>{basename(filePath)}</span>
+                        <small>{dirname(filePath)}</small>
+                      </button>
+                      <button
+                        className="recent-remove"
+                        type="button"
+                        title="Remove from Recent"
+                        aria-label={`Remove ${basename(filePath)} from Recent`}
+                        onClick={() => removeRecentFile(filePath)}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
                   )) : <div className="muted-line">No recent files</div>}
                 </div>
               </section>
@@ -1145,7 +1222,13 @@ function App() {
           )}
         </aside>
 
-        <section className={`workspace ${showSplit ? 'is-split' : ''}`}>
+        <section
+          ref={workspaceRef}
+          className={`workspace ${showSplit ? 'is-split' : ''}`}
+          style={showSplit ? {
+            gridTemplateColumns: `minmax(min(280px, 50%), ${splitRatio * 100}fr) minmax(min(280px, 50%), ${(1 - splitRatio) * 100}fr)`
+          } : undefined}
+        >
           {visiblePanes.map((pane) => {
             const paneDoc = pane.activeId ? docsById.get(pane.activeId) : null;
             return (
@@ -1189,6 +1272,22 @@ function App() {
               />
             );
           })}
+          {showSplit && (
+            <button
+              className="split-resize-handle"
+              type="button"
+              title="Resize Panes"
+              aria-label="Resize Panes"
+              aria-orientation="vertical"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(splitRatio * 100)}
+              onDoubleClick={() => updateSplitRatio(0.5)}
+              onKeyDown={handleSplitResizeKeyDown}
+              onPointerDown={handleSplitResizeStart}
+              role="separator"
+            />
+          )}
         </section>
       </main>
 

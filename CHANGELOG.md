@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The divider between the two document panes can be dragged (or moved with the arrow keys, double-clicked to even out). Its position is remembered.
+- The Outline section of the sidebar can be collapsed, and stays collapsed next time.
+- A × appears when hovering a recent file, to remove it from the list.
+
+### Fixed
+
+- A first launch no longer starts with the narrowest sidebar: with no saved width it now uses the intended default.
+- In a narrow pane the toolbar buttons wrap below the file name instead of being clipped.
+
 ## v0.4.0 - 2026-12-19
 
 ### Added

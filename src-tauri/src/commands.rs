@@ -90,6 +90,16 @@ pub fn set_accent(state: State<'_, AppState>, accent: String) -> CmdResult<Value
 }
 
 #[tauri::command]
+pub fn remove_recent_file(state: State<'_, AppState>, path: String) -> CmdResult<Value> {
+    state
+        .settings
+        .lock()
+        .unwrap()
+        .remove_recent_file(&path)
+        .map_err(err)
+}
+
+#[tauri::command]
 pub fn load_user_css() -> String {
     std::fs::read_to_string(state::home_dir().join(".config/mdviewer/user.css")).unwrap_or_default()
 }

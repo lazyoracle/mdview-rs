@@ -321,6 +321,116 @@ async function checkNavigation(outputDir) {
   if (!near('left', 0)) throw new Error('going back in the right pane moved the left pane');
 }
 
+function dragBy(handle, dx) {
+  const box = handle.getBoundingClientRect();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const init = (clientX) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, clientX, clientY: y });
+  handle.dispatchEvent(new PointerEvent('pointerdown', init(x)));
+  window.dispatchEvent(new PointerEvent('pointermove', init(x + dx)));
+  window.dispatchEvent(new PointerEvent('pointerup', init(x + dx)));
+}
+
+async function checkPanelControls() {
+  const width = (selector) => document.querySelector(selector).getBoundingClientRect().width;
+  const paneWidths = () => ['left', 'right'].map((id) => pane(id).getBoundingClientRect().width);
+  const near = (a, b, tolerance = 2) => Math.abs(a - b) <= tolerance;
+
+  // Resizing the three columns: sidebar, left pane, right pane.
+  if (!document.querySelector('.workspace.is-split')) document.querySelector('[title="Split View"]').click();
+  await waitFor('two panes', () => document.querySelector('.workspace.is-split') && pane('right'));
+  await sleep(200);
+  const sidebar = document.querySelector('.sidebar-resize-handle');
+  const sidebarBefore = width('.sidebar');
+  // The test must not be reading the installed app's saved layout.
+  if (!near(sidebarBefore, 260, 2)) throw new Error(`panels: the sidebar starts at ${sidebarBefore}px, not the default`);
+  dragBy(sidebar, 60);
+  await sleep(150);
+  if (width('.sidebar') < sidebarBefore + 50) throw new Error('panels: the sidebar did not resize');
+  sidebar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await sleep(150);
+  if (!near(width('.sidebar'), 260, 2)) throw new Error('panels: double-click did not reset the sidebar');
+
+  const handle = document.querySelector('.split-resize-handle');
+  if (!handle) throw new Error('panels: no handle between the document panes');
+  let [left, right] = paneWidths();
+  if (!near(left, right, 3)) throw new Error(`panels: panes start uneven: ${left} / ${right}`);
+  dragBy(handle, 120);
+  await sleep(150);
+  let after = paneWidths();
+  if (after[0] < left + 100 || after[1] > right - 100) throw new Error(`panels: dragging right did not resize: ${after}`);
+  const stored = Number(window.localStorage.getItem('mdviewer.splitRatio'));
+  if (!near(stored, after[0] / (after[0] + after[1]), 0.01)) throw new Error(`panels: ratio not saved: ${stored}`);
+  await invoke('visual_test_capture', { name: 'panels-resized.png' });
+
+  dragBy(handle, 5000);
+  await sleep(150);
+  after = paneWidths();
+  if (after[1] < 275) throw new Error(`panels: the right pane shrank to ${after[1]}px`);
+  const clipped = Array.from(pane('right').querySelectorAll('.document-actions button')).filter(
+    (button) => button.getBoundingClientRect().right > pane('right').getBoundingClientRect().right + 1
+  );
+  if (clipped.length) throw new Error(`panels: ${clipped.length} toolbar buttons are clipped in a narrow pane`);
+  await invoke('visual_test_capture', { name: 'panels-narrow.png' });
+  dragBy(handle, -5000);
+  await sleep(150);
+  after = paneWidths();
+  if (after[0] < 275) throw new Error(`panels: the left pane shrank to ${after[0]}px`);
+
+  handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await sleep(150);
+  after = paneWidths();
+  if (!near(after[0], after[1], 3)) throw new Error(`panels: double-click did not even the panes: ${after}`);
+  // Panes of equal width have equal toolbars, whatever width each had before.
+  const toolbarHeight = (id) => pane(id).querySelector('.document-toolbar').getBoundingClientRect().height;
+  if (!near(toolbarHeight('left'), toolbarHeight('right'), 2)) {
+    throw new Error(`panels: toolbars differ after resizing: ${toolbarHeight('left')} / ${toolbarHeight('right')}`);
+  }
+  handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await sleep(150);
+  if (paneWidths()[0] <= after[0] + 5) throw new Error('panels: the arrow key did not resize');
+  handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+  // The outline folds away, leaving the recent files.
+  const toggle = document.querySelector('.outline-toggle');
+  if (!toggle) throw new Error('panels: no outline toggle');
+  if (toggle.getAttribute('aria-expanded') !== 'true' || !document.querySelector('.outline')) throw new Error('panels: outline starts closed');
+  toggle.click();
+  await waitFor('the outline to fold', () => !document.querySelector('.outline') && toggle.getAttribute('aria-expanded') === 'false');
+  if (!document.querySelector('.recent-list')) throw new Error('panels: folding the outline hid the recent list');
+  if (window.localStorage.getItem('mdviewer.outlineCollapsed') !== 'true') throw new Error('panels: outline state not saved');
+  await invoke('visual_test_capture', { name: 'panels-outline-collapsed.png' });
+  toggle.click();
+  await waitFor('the outline to open', () => document.querySelector('.outline'));
+
+  // A cross on each recent file removes it from the list, not from disk.
+  const rows = () => Array.from(document.querySelectorAll('.recent-list .recent-item'));
+  const count = rows().length;
+  if (count < 3) throw new Error(`panels: expected several recent files, saw ${count}`);
+  const row = rows()[1];
+  const remove = row.querySelector('.recent-remove');
+  const removedPath = row.querySelector('.recent-open').title;
+  if (!remove || !removedPath) throw new Error('panels: a recent file has no cross or path');
+  if (getComputedStyle(remove).opacity !== '0') throw new Error('panels: the cross shows without hovering');
+  // Hover and focus can't be simulated (a background window has no focus), so read the rules.
+  const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules));
+  const reveals = (selector) => rules.some((rule) => rule.selectorText?.includes(selector) && rule.style?.opacity === '1');
+  if (!reveals('.recent-item:hover .recent-remove') || !reveals('.recent-item:focus-within .recent-remove')) {
+    throw new Error('panels: the cross is not revealed on hover and focus');
+  }
+  remove.style.opacity = '1';
+  await sleep(250);
+  await invoke('visual_test_capture', { name: 'panels-recent-cross.png' });
+  remove.style.opacity = '';
+  remove.click();
+  await waitFor('the entry to go', () => rows().length === count - 1);
+  if (rows().some((item) => item.querySelector('.recent-open').title === removedPath)) throw new Error('panels: wrong entry removed');
+  if ((await api.getSettings()).recentFiles.includes(removedPath)) throw new Error('panels: the removal was not saved');
+  const other = rows().find((item) => item.querySelector('.recent-open span').textContent === 'smoke.md').querySelector('.recent-open');
+  other.click();
+  await waitFor('a remaining recent file to open', () => activeTab('left') === 'smoke.md' || activeTab('right') === 'smoke.md');
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -338,6 +448,7 @@ export async function runVisualTestIfRequested() {
     await checkAccents();
     await runSmokeTest(outputDir);
     await checkNavigation(outputDir);
+    await checkPanelControls();
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });

@@ -83,6 +83,7 @@ fn main() {
             commands::set_zoom,
             commands::set_theme,
             commands::set_accent,
+            commands::remove_recent_file,
             commands::load_user_css,
             commands::read_file,
             commands::write_file,
