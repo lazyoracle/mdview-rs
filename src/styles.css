@@ -501,6 +501,15 @@ body.is-resizing-split {
   opacity: 0.5;
 }
 
+/* Where a tab dragged along its own tab bar will land. */
+.tab.insert-before {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.tab.insert-after {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
 body.is-dragging-tab,
 body.is-dragging-tab * {
   cursor: grabbing !important;

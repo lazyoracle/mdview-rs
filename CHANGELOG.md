@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
+
 ## v0.5.0 - 2026-12-19
 
 ### Added

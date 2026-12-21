@@ -37,6 +37,7 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 ## Decisions and gotchas
 
 - **The visual test has its own webview storage** (`profile_identifier`, macOS 14+), so its saved layout (localStorage) can't mix with `npm run dev`'s.
+- **Tab-drag edge scrolling** moves by elapsed time (`scrollDistance` in `tabOrder.js`), not by counting timer ticks: WebKit throttles timers in a covered window to about one a second, which made a tick-counted scroll crawl. A long pause is capped so it never becomes a jump.
 - **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
 - **Don't add `content-visibility: auto` to the preview.** Off-screen blocks then have no real height, and smooth scrolls to a heading miss by thousands of pixels in long documents. It does make layout of very large files about twice as fast.
 - **Restoring a scroll position** re-applies it for a short while, because images and diagrams finish loading late.

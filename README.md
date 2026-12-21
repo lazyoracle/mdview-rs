@@ -15,7 +15,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 
 - Open Markdown files from Finder ("Open With", double-click, drag onto the window or Dock icon) or from the command line
 - Multiple tabs with split panes, with draggable dividers for the sidebar and between the panes
-- Drag tabs between split panes; split tabs left or right from the tab context menu
+- Drag tabs along the tab bar to rearrange them (the bar scrolls when you hold a tab near its ends), or between split panes; split tabs left or right from the tab context menu
 - Opening a file that is already open reuses its tab
 - Back and forward in each pane (⌘[ and ⌘], the ← → buttons, or mouse side buttons), across documents and in-page links
 - Links to other Markdown files open in the current tab; ⌘-click opens a new tab

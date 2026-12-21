@@ -56,6 +56,7 @@ import { renderFrontmatter } from './frontmatter.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
+import { TICK_MS, edgeScroll, insertionSlot, moveItem, scrollDistance, slotChangesOrder } from './tabOrder.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
 import { runVisualTestIfRequested } from './visualTest.js';
 
@@ -591,6 +592,19 @@ function App() {
     setActivePaneId(targetPaneId);
   }, [setActiveTab]);
 
+  // Moves a tab within its pane to just before `beforeId` (null: to the end).
+  // The pane's active tab stays as it is.
+  const reorderTab = useCallback((paneId, docId, beforeId) => {
+    setPanes((current) =>
+      current.map((pane) => {
+        const from = pane.tabs.indexOf(docId);
+        if (pane.id !== paneId || from < 0) return pane;
+        const slot = beforeId === null ? pane.tabs.length : pane.tabs.indexOf(beforeId);
+        return slot < 0 ? pane : { ...pane, tabs: moveItem(pane.tabs, from, slot) };
+      })
+    );
+  }, []);
+
   // Tabs are dragged with pointer events rather than HTML5 drag and drop: on
   // macOS the native file-drop handler (which supplies real paths for files
   // dropped from Finder) intercepts every AppKit drag session in the webview.
@@ -600,21 +614,64 @@ function App() {
     const startY = event.clientY;
     let dragging = false;
     const paneAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-pane-id]')?.dataset.paneId ?? null;
+    const stripOf = () => document.querySelector(`[data-pane-id="${paneId}"] .tabs`);
+    // Over the dragged tab's own tab bar the drag reorders: where the tab
+    // would land, as the tab it goes before (null: at the end). Past either end
+    // of the strip (over the arrows or the new-tab button) it lands at that end.
+    const reorderAt = (x, y) => {
+      const strip = stripOf();
+      const box = strip?.closest('.tabbar')?.getBoundingClientRect();
+      if (!box || x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+      const tabs = Array.from(strip.querySelectorAll('.tab'));
+      const ids = tabs.map((tab) => tab.dataset.docId);
+      const from = ids.indexOf(docId);
+      const slot = insertionSlot(tabs.map((tab) => tab.getBoundingClientRect()), x);
+      return { changes: slotChangesOrder(from, slot), beforeId: ids[slot] ?? null };
+    };
 
-    const handleMove = (moveEvent) => {
-      if (!dragging && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < TAB_DRAG_THRESHOLD) return;
-      dragging = true;
-      document.body.classList.add('is-dragging-tab');
+    let pointer = { x: startX, y: startY };
+    let scrollTimer = 0;
+    const update = () => {
+      const reorder = reorderAt(pointer.x, pointer.y);
       setTabDrag({
         docId,
         paneId,
         name,
-        x: moveEvent.clientX,
-        y: moveEvent.clientY,
-        targetPaneId: paneAt(moveEvent.clientX, moveEvent.clientY)
+        x: pointer.x,
+        y: pointer.y,
+        targetPaneId: reorder ? null : paneAt(pointer.x, pointer.y),
+        insert: reorder?.changes ? { paneId, beforeId: reorder.beforeId } : null
       });
     };
+    // Near an end of the tab bar the strip scrolls, and the landing spot is
+    // worked out again since the tabs move under a still pointer.
+    let lastTick = 0;
+    const scrollStep = () => {
+      const now = performance.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      const strip = stripOf();
+      const bar = strip?.closest('.tabbar')?.getBoundingClientRect();
+      if (!strip || !bar || pointer.y < bar.top || pointer.y > bar.bottom) return;
+      const step = edgeScroll(pointer.x, strip.getBoundingClientRect());
+      const before = strip.scrollLeft;
+      strip.scrollLeft += scrollDistance(step, elapsed);
+      if (step && strip.scrollLeft !== before) update();
+    };
+
+    const handleMove = (moveEvent) => {
+      if (!dragging && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < TAB_DRAG_THRESHOLD) return;
+      if (!dragging) {
+        lastTick = performance.now();
+        scrollTimer = window.setInterval(scrollStep, TICK_MS);
+      }
+      dragging = true;
+      document.body.classList.add('is-dragging-tab');
+      pointer = { x: moveEvent.clientX, y: moveEvent.clientY };
+      update();
+    };
     const finish = (upEvent) => {
+      window.clearInterval(scrollTimer);
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
@@ -625,14 +682,20 @@ function App() {
       const swallow = (clickEvent) => clickEvent.stopPropagation();
       window.addEventListener('click', swallow, { capture: true, once: true });
       window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
-      const targetPaneId = upEvent.type === 'pointerup' ? paneAt(upEvent.clientX, upEvent.clientY) : null;
+      if (upEvent.type !== 'pointerup') return;
+      const reorder = reorderAt(upEvent.clientX, upEvent.clientY);
+      if (reorder) {
+        if (reorder.changes) reorderTab(paneId, docId, reorder.beforeId);
+        return;
+      }
+      const targetPaneId = paneAt(upEvent.clientX, upEvent.clientY);
       if (targetPaneId) moveTabToPane(docId, paneId, targetPaneId);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
-  }, [moveTabToPane]);
+  }, [moveTabToPane, reorderTab]);
 
   const toggleSplit = useCallback(() => {
     setShowSplit((current) => {
@@ -1248,6 +1311,7 @@ function App() {
                 onTabPointerDown={(event, docId, name) => beginTabDrag(event, pane.id, docId, name)}
                 isDropTarget={Boolean(tabDrag && tabDrag.targetPaneId === pane.id)}
                 draggingDocId={tabDrag?.docId ?? null}
+                tabInsert={tabDrag?.insert?.paneId === pane.id ? tabDrag.insert : null}
                 onOpenTabMenu={(menu) => setTabMenu(menu)}
                 onOpenDialog={openDialog}
                 onChangeDocument={handleDocumentChange}
@@ -1365,6 +1429,7 @@ function Pane({
   onTabPointerDown,
   isDropTarget,
   draggingDocId,
+  tabInsert,
   onOpenTabMenu,
   onOpenDialog,
   onChangeDocument,
@@ -1433,13 +1498,15 @@ function Pane({
           </ToolbarButton>
         </div>
         <div className="tabs">
-          {pane.tabs.map((docId) => {
+          {pane.tabs.map((docId, index) => {
             const tabDoc = docsById.get(docId);
             if (!tabDoc) return null;
+            const insertMark = !tabInsert ? '' : tabInsert.beforeId === docId ? 'insert-before' : tabInsert.beforeId === null && index === pane.tabs.length - 1 ? 'insert-after' : '';
             return (
               <button
                 key={docId}
-                className={`tab ${pane.activeId === docId ? 'is-active' : ''} ${draggingDocId === docId ? 'is-dragging' : ''}`}
+                data-doc-id={docId}
+                className={`tab ${pane.activeId === docId ? 'is-active' : ''} ${draggingDocId === docId ? 'is-dragging' : ''} ${insertMark}`}
                 type="button"
                 onPointerDown={(event) => onTabPointerDown(event, docId, tabDoc.name)}
                 onContextMenu={(event) => {

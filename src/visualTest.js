@@ -321,6 +321,178 @@ async function checkNavigation(outputDir) {
   if (!near('left', 0)) throw new Error('going back in the right pane moved the left pane');
 }
 
+// Dragging a tab along its own tab bar reorders it; dragging it elsewhere still moves it.
+// Dragging a tab to either end of an overflowing tab bar scrolls it.
+async function checkTabEdgeScroll(outputDir) {
+  const names = Array.from({ length: 12 }, (_, i) => `edge-scroll-tab-${String(i + 1).padStart(2, '0')}.md`);
+  for (const name of names) await api.writeFile(`${outputDir}/${name}`, `# ${name}\n`);
+  emitForTest('files:open', names.map((name) => `${outputDir}/${name}`));
+  await waitFor('the edge-scroll files to open', () => ['left', 'right'].some((id) => names.every((name) => tabNames(id).includes(name))));
+  const home = ['left', 'right'].find((id) => tabNames(id).includes(names[0]));
+  const strip = () => pane(home).querySelector('.tabs');
+  const names_ = () => tabNames(home).filter((name) => name.startsWith('edge-scroll-tab-'));
+  const tabEl = (name) => Array.from(strip().querySelectorAll('.tab')).find((tab) => tab.querySelector('span').textContent === name);
+  const pointer = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, clientX: x, clientY: y });
+  const move = (x, y) => window.dispatchEvent(new PointerEvent('pointermove', pointer(x, y)));
+  const activeBefore = activeTab(home);
+  if (strip().scrollWidth < strip().clientWidth + 150) throw new Error('edge scroll: the tab bar does not overflow');
+
+  const box = () => strip().getBoundingClientRect();
+  const middleY = () => box().y + box().height / 2;
+  const press = (name) => {
+    const tab = tabEl(name).getBoundingClientRect();
+    tabEl(name).dispatchEvent(new PointerEvent('pointerdown', pointer(tab.x + tab.width / 2, middleY())));
+    move(tab.x + tab.width / 2 + 8, middleY());
+  };
+  const release = (x, y) => window.dispatchEvent(new PointerEvent('pointerup', pointer(x, y)));
+  const markers = () => strip().querySelectorAll('.tab.insert-before, .tab.insert-after');
+  const atEnd = () => strip().scrollLeft >= strip().scrollWidth - strip().clientWidth - 1;
+
+  // Pushing the pointer into the right edge scrolls right, with the marker following.
+  strip().scrollLeft = 0;
+  await sleep(100);
+  press(names[0]);
+  const rightEdge = box().right - 6;
+  move(rightEdge, middleY());
+  await waitFor('the tab bar to scroll right', () => strip().scrollLeft > 150, 4000);
+  // The marker appears once the pointer is past the dragged tab's own neighbours.
+  await waitFor('a marker where the tab would land', () => markers().length === 1, 4000);
+  await invoke('visual_test_capture', { name: 'tab-edge-scroll.png' });
+
+  // Moving back to the middle stops it.
+  move(box().x + box().width / 2, middleY());
+  await sleep(150);
+  const parked = strip().scrollLeft;
+  await sleep(300);
+  if (strip().scrollLeft !== parked) throw new Error(`edge scroll: kept scrolling from ${parked} to ${strip().scrollLeft}`);
+
+  // Off the tab bar vertically, the edge does not scroll.
+  const body = pane(home).querySelector('.document-body').getBoundingClientRect();
+  move(rightEdge, body.y + body.height / 2);
+  await sleep(300);
+  if (strip().scrollLeft !== parked) throw new Error('edge scroll: scrolled while the pointer was over the document');
+
+  // Held at the right edge it reaches the end of the bar; dropped there it goes last,
+  // and the bar stays put after the drop. (Timers can run slowly in a background
+  // window, so the wait is generous.)
+  move(rightEdge, middleY());
+  await waitFor('the tab bar to reach its end', atEnd, 20000);
+  await sleep(200);
+  if (markers().length !== 1) throw new Error(`edge scroll: expected a marker at the end, saw ${markers().length}`);
+  release(rightEdge, middleY());
+  await waitFor('the first tab to land last', () => tabNames(home).pop() === names[0]);
+  const dropped = strip().scrollLeft;
+  await sleep(300);
+  if (strip().scrollLeft !== dropped) throw new Error('edge scroll: kept scrolling after the drop');
+  if (activeTab(home) !== activeBefore) throw new Error(`edge scroll: the active tab changed to ${activeTab(home)}`);
+
+  // And the left edge scrolls back to the start, where a drop puts the tab first.
+  const farRight = strip().scrollLeft;
+  const visible = Array.from(strip().querySelectorAll('.tab')).find((tab) => tab.getBoundingClientRect().x > box().x + 60);
+  const visibleName = visible.querySelector('span').textContent;
+  if (tabNames(home)[0] === visibleName) throw new Error('edge scroll: no tab to bring to the front');
+  press(visibleName);
+  move(box().x + 6, middleY());
+  await waitFor('the tab bar to scroll back left', () => strip().scrollLeft < farRight - 100, 20000);
+  await waitFor('the tab bar to reach its start', () => strip().scrollLeft === 0, 20000);
+  await sleep(200);
+  if (markers().length !== 1) throw new Error(`edge scroll: expected a marker at the start, saw ${markers().length}`);
+  release(box().x + 6, middleY());
+  await waitFor('that tab to land first', () => tabNames(home)[0] === visibleName);
+  if (activeTab(home) !== activeBefore) throw new Error(`edge scroll: the active tab changed to ${activeTab(home)}`);
+}
+
+async function checkTabReorder(outputDir) {
+  for (const letter of ['a', 'b', 'c']) await api.writeFile(`${outputDir}/order-${letter}.md`, `# Order ${letter}\n`);
+  if (!pane('right')) {
+    document.querySelector('[title="Split View"]')?.click();
+    await waitFor('split view', () => pane('right'));
+  }
+  const target = (letter) => `order-${letter}.md`;
+  emitForTest('files:open', ['a', 'b', 'c'].map((letter) => `${outputDir}/${target(letter)}`));
+  await waitFor('the three order files to open', () =>
+    ['left', 'right'].some((id) => ['a', 'b', 'c'].every((letter) => tabNames(id).includes(target(letter)))));
+  const home = ['left', 'right'].find((id) => tabNames(id).includes(target('a')));
+  const other = home === 'left' ? 'right' : 'left';
+  const order = () => tabNames(home).filter((name) => name.startsWith('order-')).map((name) => name.slice(6, 7)).join('');
+  const tabEl = (letter) =>
+    Array.from(pane(home).querySelectorAll('.tab')).find((tab) => tab.querySelector('span').textContent === target(letter));
+  const marked = () =>
+    Array.from(pane(home).querySelectorAll('.tab.insert-before, .tab.insert-after'), (tab) =>
+      `${tab.classList.contains('insert-before') ? 'before' : 'after'} ${tab.querySelector('span').textContent}`);
+  const pointer = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, clientX: x, clientY: y });
+  const centre = (letter) => {
+    const box = tabEl(letter).getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  // Press on a tab, then move to where `where()` says (called once the drag has
+  // started, so it can scroll first) and optionally release there.
+  const dragTab = async (letter, where, release = true) => {
+    tabEl(letter).scrollIntoView({ block: 'nearest', inline: 'center' });
+    const start = centre(letter);
+    tabEl(letter).dispatchEvent(new PointerEvent('pointerdown', pointer(start.x, start.y)));
+    window.dispatchEvent(new PointerEvent('pointermove', pointer(start.x + 8, start.y)));
+    const to = where();
+    window.dispatchEvent(new PointerEvent('pointermove', pointer(to.x, to.y ?? start.y)));
+    await sleep(50);
+    if (release) window.dispatchEvent(new PointerEvent('pointerup', pointer(to.x, to.y ?? start.y)));
+    return to;
+  };
+
+  if (order() !== 'abc' || activeTab(home) !== target('c')) throw new Error(`reorder: unexpected start ${order()} / ${activeTab(home)}`);
+  // An inactive tab past its neighbour: the marker sits before the tab it lands in front of.
+  const to = await dragTab('a', () => ({ x: centre('b').x + 12 }), false);
+  if (marked().join() !== `before ${target('c')}`) throw new Error(`reorder: marker was [${marked()}]`);
+  if (pane(home).classList.contains('is-drop-target')) throw new Error('reorder: the pane was outlined as a drop target');
+  await invoke('visual_test_capture', { name: 'tab-reorder.png' });
+  window.dispatchEvent(new PointerEvent('pointerup', pointer(to.x, to.y ?? centre('a').y)));
+  await waitFor('a to move past b', () => order() === 'bac');
+  if (activeTab(home) !== target('c')) throw new Error(`reorder: the active tab changed to ${activeTab(home)}`);
+  if (marked().length) throw new Error('reorder: the marker stayed after the drop');
+
+  // The active tab to the front of the group: left of the first tab it passes.
+  await dragTab('c', () => ({ x: tabEl('b').getBoundingClientRect().x + 4 }));
+  await waitFor('c to move before b', () => order() === 'cba');
+  if (activeTab(home) !== target('c')) throw new Error(`reorder: moving the active tab changed it to ${activeTab(home)}`);
+
+  // Dropping where it already is changes nothing, and neither does a tiny movement; that is a click.
+  await dragTab('b', () => ({ x: centre('b').x + 3 }));
+  await sleep(100);
+  if (order() !== 'cba') throw new Error(`reorder: a drop in place changed the order to ${order()}`);
+  tabEl('a').scrollIntoView({ block: 'nearest', inline: 'center' });
+  const press0 = centre('a');
+  tabEl('a').dispatchEvent(new PointerEvent('pointerdown', pointer(press0.x, press0.y)));
+  window.dispatchEvent(new PointerEvent('pointermove', pointer(press0.x + 2, press0.y)));
+  window.dispatchEvent(new PointerEvent('pointerup', pointer(press0.x + 2, press0.y)));
+  click(tabEl('a'));
+  await waitFor('a click on a tab to activate it', () => activeTab(home) === target('a'));
+  if (order() !== 'cba') throw new Error(`reorder: a click changed the order to ${order()}`);
+
+  // To the far end of the tab bar.
+  await dragTab('c', () => {
+    pane(home).querySelector('.tab:last-child').scrollIntoView({ block: 'nearest', inline: 'end' });
+    const strip = pane(home).querySelector('.tabs').getBoundingClientRect();
+    const last = pane(home).querySelector('.tab:last-child').getBoundingClientRect();
+    return { x: Math.min(last.right + 4, strip.right - 2) };
+  });
+  await waitFor('c to move to the end', () => Array.from(pane(home).querySelectorAll('.tab span')).pop().textContent === target('c'));
+  if (order() !== 'bac') throw new Error(`reorder: expected bac, got ${order()}`);
+  if (activeTab(home) !== target('a')) throw new Error(`reorder: the active tab changed to ${activeTab(home)}`);
+
+  // Dragging to the other pane still moves the tab there.
+  const middleOfOther = () => {
+    const box = pane(other).querySelector('.document-body').getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await dragTab('b', middleOfOther, false);
+  await waitFor('the other pane to show as a drop target', () => pane(other).classList.contains('is-drop-target'));
+  if (marked().length) throw new Error('reorder: a marker showed while dragging to the other pane');
+  window.dispatchEvent(new PointerEvent('pointerup', pointer(middleOfOther().x, middleOfOther().y)));
+  await waitFor('b to move to the other pane', () =>
+    tabNames(other).includes(target('b')) && !tabNames(home).includes(target('b')));
+  if (activeTab(other) !== target('b')) throw new Error('reorder: the moved tab was not activated');
+}
+
 function dragBy(handle, dx) {
   const box = handle.getBoundingClientRect();
   const x = box.x + box.width / 2;
@@ -448,6 +620,8 @@ export async function runVisualTestIfRequested() {
     await checkAccents();
     await runSmokeTest(outputDir);
     await checkNavigation(outputDir);
+    await checkTabReorder(outputDir);
+    await checkTabEdgeScroll(outputDir);
     await checkPanelControls();
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
