@@ -19,6 +19,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - Opening a file that is already open reuses its tab
 - Back and forward in each pane (⌘[ and ⌘], the ← → buttons, or mouse side buttons), across documents and in-page links
 - Links to other Markdown files open in the current tab; ⌘-click opens a new tab
+- Hovering a link shows its destination in the status bar
 - Automatic refresh when files change on disk, including atomic saves by editors
 - Simple edit mode with save/revert
 - LaTeX math (KaTeX), Mermaid diagrams, syntax highlighting

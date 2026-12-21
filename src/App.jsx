@@ -54,7 +54,7 @@ import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';
 import { renderFrontmatter } from './frontmatter.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
-import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
+import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
 import { runVisualTestIfRequested } from './visualTest.js';
@@ -337,6 +337,8 @@ function App() {
   const [accentMenuOpen, setAccentMenuOpen] = useState(false);
   const [recentFiles, setRecentFiles] = useState([]);
   const [status, setStatus] = useState('Ready');
+  // Where the link under the pointer (or keyboard focus) goes; shown in place of the status.
+  const [hoveredLink, setHoveredLink] = useState('');
   const [searchText, setSearchText] = useState('');
   const searchInputRef = useRef(null);
   const [tabMenu, setTabMenu] = useState(null);
@@ -1264,6 +1266,7 @@ function App() {
                 onPrint={() => api.print()}
                 onPdf={() => paneDoc && api.printPdf({ defaultPath: pdfNameFromMarkdownName(paneDoc.name) })}
                 onPreviewClick={(event) => handlePreviewClick(event, pane.id)}
+                onLinkHover={setHoveredLink}
                 canGoBack={nav.canStep(pane.id, -1)}
                 canGoForward={nav.canStep(pane.id, 1)}
                 onBack={() => nav.step(pane.id, -1)}
@@ -1343,7 +1346,7 @@ function App() {
       )}
 
       <footer className="statusbar">
-        <span>{status}</span>
+        <span>{hoveredLink || status}</span>
         {activeDoc && <span>{activeDoc.path}</span>}
       </footer>
     </div>
@@ -1377,6 +1380,7 @@ function Pane({
   onPrint,
   onPdf,
   onPreviewClick,
+  onLinkHover,
   canGoBack,
   canGoForward,
   onBack,
@@ -1387,6 +1391,13 @@ function Pane({
   // React rewrites innerHTML whenever this object changes, which would throw
   // away rendered diagrams on every re-render.
   const previewHtml = useMemo(() => ({ __html: doc?.html }), [doc?.html]);
+  const showLink = (event) => onLinkHover(linkLabel(event.target.closest?.('a')?.getAttribute('href')));
+  const hideLink = () => onLinkHover('');
+
+  // The link that was shown is gone once the document is replaced or re-rendered.
+  useEffect(() => {
+    onLinkHover('');
+  }, [doc?.id, doc?.html, doc?.isEditing]);
 
   useEffect(() => {
     if (!doc || doc.isEditing) return undefined;
@@ -1546,6 +1557,10 @@ function Pane({
                 key={`${doc.id}:${theme}:${doc.assetVersion}`}
                 className="markdown-preview"
                 onClick={onPreviewClick}
+                onMouseOver={showLink}
+                onFocus={showLink}
+                onMouseOut={hideLink}
+                onBlur={hideLink}
                 dangerouslySetInnerHTML={previewHtml}
               />
             )}

@@ -40,6 +40,15 @@ export function parseFileUrl(value) {
   return { path: decode(location.split('?')[0]), fragment };
 }
 
+// What to show for a link under the pointer: web addresses and in-page links as
+// written, links to local files as the path (and section) they open.
+export function linkLabel(href) {
+  if (!href) return '';
+  if (!/^file:\/\//i.test(href)) return href;
+  const { path, fragment } = parseFileUrl(href);
+  return fragment ? `${path}#${fragment}` : path;
+}
+
 export function slugify(value) {
   const slug = value
     .trim()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
-import { headingIds, parseFileUrl, resolveLocalReference, slugify } from './links.js';
+import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 
 // The href exactly as the renderer receives it from markdown-it.
 function follow(markdown) {
@@ -33,4 +33,28 @@ test('matches a section written as an id or as the heading text', () => {
   assert.deepEqual(headingIds('My%20Heading'), ['My Heading', 'my-heading']);
   assert.deepEqual(headingIds(''), []);
   assert.equal(slugify('  Release  Checklist! '), 'release-checklist');
+});
+
+// What the status bar shows for a link under the pointer.
+function shown(markdown) {
+  const href = new MarkdownIt().parseInline(markdown, {})[0].children[0].attrGet('href');
+  return linkLabel(resolveLocalReference(href, '/docs'));
+}
+
+test('shows where a link goes', () => {
+  assert.equal(shown('[x](https://example.com/a?b=1#c)'), 'https://example.com/a?b=1#c');
+  assert.equal(shown('[x](mailto:a@b.c)'), 'mailto:a@b.c');
+  assert.equal(shown('[x](#setup)'), '#setup');
+});
+
+test('shows the path of a link to a local file, with its section', () => {
+  assert.equal(shown('[x](other.md)'), '/docs/other.md');
+  assert.equal(shown('[x](../up.md#setup)'), '/up.md#setup');
+  assert.equal(shown('[x](<my notes.md#a>)'), '/docs/my notes.md#a');
+  assert.equal(shown('[x](café.md)'), '/docs/café.md');
+});
+
+test('shows nothing for a link without an address', () => {
+  assert.equal(linkLabel(''), '');
+  assert.equal(linkLabel(null), '');
 });

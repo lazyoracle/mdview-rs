@@ -431,6 +431,76 @@ async function checkPanelControls() {
   await waitFor('a remaining recent file to open', () => activeTab('left') === 'smoke.md' || activeTab('right') === 'smoke.md');
 }
 
+// Hovering (or tabbing to) a link shows where it goes in the status bar, and
+// leaving it brings back what was there.
+async function checkLinkPreview(outputDir) {
+  await api.writeFile(
+    `${outputDir}/link-preview.md`,
+    [
+      '# Link preview',
+      '',
+      '[web](https://example.com/a?b=1#c) [mail](mailto:me@example.com) [here](#link-preview)',
+      '[file](link-target.md) [section](link-target.md#part) [`code`](<link target.md>)',
+      '',
+      '> [!NOTE]',
+      '> A [callout link](https://example.org/callout).',
+      '',
+      '| Link |',
+      '| --- |',
+      '| [in a table](https://example.org/table) |',
+      ''
+    ].join('\n')
+  );
+  await api.writeFile(`${outputDir}/link-target.md`, '# Target\n\n## Part\n');
+  emitForTest('files:open', [`${outputDir}/link-preview.md`]);
+  await waitFor('link-preview.md to open', () => ['left', 'right'].some((id) => pane(id) && showing(id, 'link-preview.md')));
+  const id = ['left', 'right'].find((paneId) => pane(paneId) && showing(paneId, 'link-preview.md'));
+  const message = () => document.querySelector('.statusbar span').textContent;
+  await sleep(300);
+  const before = message();
+  const preview = (text) => link(id, text);
+  const over = (element) => element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  const out = (element) => element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+
+  const expectations = [
+    ['web', 'https://example.com/a?b=1#c'],
+    ['mail', 'mailto:me@example.com'],
+    ['here', '#link-preview'],
+    ['file', /^\/.*\/link-target\.md$/],
+    ['section', /^\/.*\/link-target\.md#part$/],
+    ['code', /^\/.*\/link target\.md$/],
+    ['callout link', 'https://example.org/callout'],
+    ['in a table', 'https://example.org/table']
+  ];
+  for (const [text, expected] of expectations) {
+    const anchor = preview(text);
+    if (!anchor) throw new Error(`link preview: no "${text}" link`);
+    // The pointer may be over an element inside the link, such as its code span.
+    const target = anchor.firstElementChild ?? anchor;
+    over(target);
+    await waitFor(`the address of "${text}"`, () => (expected instanceof RegExp ? expected.test(message()) : message() === expected));
+    out(target);
+    await waitFor(`the status to return after "${text}"`, () => message() === before);
+  }
+
+  // Moving straight from one link to another, and tabbing to a link.
+  over(preview('web'));
+  out(preview('web'));
+  over(preview('mail'));
+  await waitFor('the second link to replace the first', () => message() === 'mailto:me@example.com');
+  over(pane(id).querySelector('.markdown-preview h1'));
+  await waitFor('leaving the link for plain text', () => message() === before);
+  preview('web').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+  await waitFor('keyboard focus to show the address', () => message() === 'https://example.com/a?b=1#c');
+  preview('web').dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  await waitFor('losing focus to restore the status', () => message() === before);
+
+  // The address is not left behind when the link is clicked and the document changes.
+  over(preview('section'));
+  click(preview('section'));
+  await waitFor('the status to clear once the document is replaced', () => showing(id, 'link-target.md') && !message().startsWith('/'));
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -449,6 +519,7 @@ export async function runVisualTestIfRequested() {
     await runSmokeTest(outputDir);
     await checkNavigation(outputDir);
     await checkPanelControls();
+    await checkLinkPreview(outputDir);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });
