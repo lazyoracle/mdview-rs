@@ -91,6 +91,14 @@ flowchart LR
   B --> E[A4 PDF]
 ```
 
+```mermaid
+sequenceDiagram
+  participant U as Reader
+  participant A as MDView
+  U->>A: Export PDF
+  A-->>U: Light diagrams
+```
+
 ## Code block
 
 ```javascript

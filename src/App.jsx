@@ -58,19 +58,12 @@ import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } f
 import { usePaneNavigation } from './usePaneNavigation.js';
 import { TICK_MS, edgeScroll, insertionSlot, moveItem, scrollDistance, slotChangesOrder } from './tabOrder.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
+import { loadMermaid, mermaidConfig, rememberSources, withLightDiagrams } from './diagrams.js';
 import { runVisualTestIfRequested } from './visualTest.js';
 
 const APP_NAME = 'MDView';
 const TAB_DRAG_THRESHOLD = 5;
 const MARKDOWN_EXTENSIONS = ['.md', '.markdown', '.mdown', '.mkd', '.mkdn'];
-const MERMAID_THEME_BY_APP_THEME = {
-  light: 'default',
-  dark: 'dark'
-};
-const MERMAID_THEME_VARIABLES = {
-  fontSize: '20px',
-  fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-};
 const SIDEBAR_WIDTH_STORAGE_KEY = 'mdviewer.sidebarWidth';
 const SIDEBAR_DEFAULT_WIDTH = 260;
 const SIDEBAR_MIN_WIDTH = 190;
@@ -80,13 +73,7 @@ const SPLIT_RATIO_STORAGE_KEY = 'mdviewer.splitRatio';
 const SPLIT_KEYBOARD_STEP = 0.02;
 const OUTLINE_COLLAPSED_STORAGE_KEY = 'mdviewer.outlineCollapsed';
 const WORKSPACE_MIN_WIDTH = 320;
-let mermaidModulePromise = null;
 let assetVersionCounter = 0;
-
-function loadMermaid() {
-  mermaidModulePromise ??= import('mermaid').then((module) => module.default);
-  return mermaidModulePromise;
-}
 
 [
   ['bash', bash],
@@ -972,9 +959,9 @@ function App() {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       }),
-      api.onMenuPrint(() => api.print(printOptions(activeDoc))),
+      api.onMenuPrint(() => withLightDiagrams(() => api.print(printOptions(activeDoc)))),
       api.onMenuExportPdf(() => {
-        if (activeDoc) api.printPdf(pdfExportOptions(activeDoc));
+        if (activeDoc) withLightDiagrams(() => api.printPdf(pdfExportOptions(activeDoc)));
       }),
       api.onMenuZoom((direction) => {
         if (direction === 'in') updateZoom(zoom + 0.1);
@@ -1322,8 +1309,8 @@ function App() {
                 onToggleEdit={() => paneDoc && toggleDocumentEdit(paneDoc.id)}
                 onReveal={() => paneDoc && api.revealFile(paneDoc.path)}
                 onCopyPath={() => paneDoc && api.writeClipboard(paneDoc.path)}
-                onPrint={() => api.print(printOptions(paneDoc))}
-                onPdf={() => paneDoc && api.printPdf(pdfExportOptions(paneDoc))}
+                onPrint={() => withLightDiagrams(() => api.print(printOptions(paneDoc)))}
+                onPdf={() => paneDoc && withLightDiagrams(() => api.printPdf(pdfExportOptions(paneDoc)))}
                 onPreviewClick={(event) => handlePreviewClick(event, pane.id)}
                 onLinkHover={setHoveredLink}
                 canGoBack={nav.canStep(pane.id, -1)}
@@ -1467,14 +1454,10 @@ function Pane({
       const nodes = paneRef.current?.querySelectorAll('.markdown-preview .mermaid:not([data-processed])');
       if (!nodes?.length) return;
 
+      rememberSources(nodes);
       loadMermaid().then((mermaid) => {
         if (cancelled) return;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: MERMAID_THEME_BY_APP_THEME[theme],
-          themeVariables: MERMAID_THEME_VARIABLES
-        });
+        mermaid.initialize(mermaidConfig(theme));
         mermaid.run({ nodes, suppressErrors: true }).catch((error) => {
           console.error('Mermaid render failed', error);
         });
