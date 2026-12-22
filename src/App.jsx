@@ -51,6 +51,7 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';
+import { pdfExportOptions, printOptions } from './documentTitle.js';
 import { renderFrontmatter } from './frontmatter.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
@@ -127,11 +128,6 @@ function isMarkdownFile(filePath) {
 function basename(filePath) {
   const clean = filePath.replace(/\/$/, '');
   return clean.slice(clean.lastIndexOf('/') + 1);
-}
-
-function pdfNameFromMarkdownName(fileName) {
-  const baseName = basename(fileName || 'markdown').replace(/\.[^.]+$/, '');
-  return `${baseName || 'markdown'}.pdf`;
 }
 
 function dirname(filePath) {
@@ -963,9 +959,9 @@ function App() {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       }),
-      api.onMenuPrint(() => withLightDiagrams(() => api.print())),
+      api.onMenuPrint(() => withLightDiagrams(() => api.print(printOptions(activeDoc)))),
       api.onMenuExportPdf(() => {
-        if (activeDoc) withLightDiagrams(() => api.printPdf({ defaultPath: pdfNameFromMarkdownName(activeDoc.name) }));
+        if (activeDoc) withLightDiagrams(() => api.printPdf(pdfExportOptions(activeDoc)));
       }),
       api.onMenuZoom((direction) => {
         if (direction === 'in') updateZoom(zoom + 0.1);
@@ -1313,8 +1309,8 @@ function App() {
                 onToggleEdit={() => paneDoc && toggleDocumentEdit(paneDoc.id)}
                 onReveal={() => paneDoc && api.revealFile(paneDoc.path)}
                 onCopyPath={() => paneDoc && api.writeClipboard(paneDoc.path)}
-                onPrint={() => withLightDiagrams(() => api.print())}
-                onPdf={() => paneDoc && withLightDiagrams(() => api.printPdf({ defaultPath: pdfNameFromMarkdownName(paneDoc.name) }))}
+                onPrint={() => withLightDiagrams(() => api.print(printOptions(paneDoc)))}
+                onPdf={() => paneDoc && withLightDiagrams(() => api.printPdf(pdfExportOptions(paneDoc)))}
                 onPreviewClick={(event) => handlePreviewClick(event, pane.id)}
                 onLinkHover={setHoveredLink}
                 canGoBack={nav.canStep(pane.id, -1)}

@@ -27,7 +27,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - Callouts, both GitHub alerts (`> [!NOTE]`) and Obsidian callouts (`> [!tip]- Custom title`, foldable and nestable)
 - Light/dark mode toggle, with six theme colours (green, blue, purple, rose, orange, graphite)
 - Zoom with ⌘+/⌘−/⌘0, Ctrl+scroll, or trackpad pinch
-- Outline (collapsible), recent files (remove one with its ×), find in page with highlighted matches, print, and paginated A4 PDF export
+- Outline (collapsible), recent files (remove one with its ×), find in page with highlighted matches, print, and paginated A4 PDF export (named after the file, titled from the document, no author)
 - Checks for new versions on GitHub Releases at startup and from the Help menu, with per-version skip
 - CSS overrides from `~/.config/mdviewer/user.css` (same path as mdviewer)
 - Imports mdviewer's settings (zoom, theme, recent files) on first launch

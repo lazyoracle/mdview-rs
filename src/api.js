@@ -62,8 +62,11 @@ export const api = {
   revealFile: (path) => invoke('reveal_file', { path }),
   writeClipboard: (text) => invoke('write_clipboard', { text: String(text ?? '') }),
   openPathOrUrl: (target) => invoke('open_path_or_url', { target: String(target ?? '') }),
-  print: () => invoke('print'),
-  printPdf: (options) => invoke('print_pdf', { defaultPath: options?.defaultPath ?? null }),
+  // `title` names the print job: the PDF's Title when exporting, and the file
+  // name the Print panel suggests for "Save as PDF".
+  print: (options) => invoke('print', { title: options?.title ?? null }),
+  printPdf: (options) =>
+    invoke('print_pdf', { defaultPath: options?.defaultPath ?? null, title: options?.title ?? null }),
   startFind: (text, options) => startFind(text, options),
   stopFind: () => stopFind(),
   onOpenFiles: (listener) => on('files:open', listener),

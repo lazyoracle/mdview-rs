@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { api, emitForTest } from './api.js';
 import { ACCENTS } from './accents.js';
+import { pdfExportOptions } from './documentTitle.js';
 import { withLightDiagrams } from './diagrams.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -746,6 +747,46 @@ async function checkCodeContrast() {
   if (problems.length) throw new Error(`code colours: ${problems.length} unreadable: ${problems.slice(0, 6).join('; ')}`);
 }
 
+// A PDF carries its document's name and title, and no author. The names come
+// from the same function the Export PDF command uses; the save panel and the
+// Print panel themselves cannot be driven from here.
+async function checkPdfMetadata(outputDir) {
+  const windowTitle = document.title;
+  const cases = [
+    {
+      name: 'pdf-frontmatter.md',
+      content: '---\ntitle: Frontmatter wins\n---\n\n# The heading\n\nText.\n',
+      title: 'Frontmatter wins'
+    },
+    {
+      name: 'pdf-heading.md',
+      content: '# **Bold** and `code` and [a link](https://example.com)\n\n## Second\n\nText.\n',
+      title: 'Bold and code and a link'
+    },
+    {
+      name: 'pdf-blank-title.md',
+      content: '---\ntitle:\n---\n\n```sh\n# a comment, not a heading\n```\n\n# Real title \u00e9\u4e2d\n',
+      title: 'Real title \u00e9\u4e2d'
+    },
+    { name: 'pdf no heading v1.2.md', content: 'Just text, no heading.\n\n## Only a second-level one\n', title: 'pdf no heading v1.2' }
+  ];
+  for (const { name, content, title } of cases) {
+    await api.writeFile(`${outputDir}/${name}`, content);
+    emitForTest('files:open', [`${outputDir}/${name}`]);
+    await waitFor(`${name} to open`, () =>
+      Array.from(document.querySelectorAll('.tab.is-active span')).some((tab) => tab.textContent === name));
+    const options = pdfExportOptions({ name, content });
+    const expectedFile = `${name.replace(/\.md$/, '')}.pdf`;
+    if (options.defaultPath !== expectedFile) throw new Error(`pdf: the suggested name was ${options.defaultPath}, not ${expectedFile}`);
+    const pdf = `meta-${name.replace(/\.md$/, '').replace(/ /g, '-')}.pdf`;
+    await invoke('visual_test_pdf', { name: pdf, title: options.title });
+    const info = await invoke('visual_test_pdf_info', { name: pdf });
+    if (info.title !== title) throw new Error(`pdf: ${name} had the title ${JSON.stringify(info.title)}, not ${JSON.stringify(title)}`);
+    if (info.author) throw new Error(`pdf: ${name} has an author: ${JSON.stringify(info.author)}`);
+  }
+  if (document.title !== windowTitle) throw new Error(`pdf: the window title became ${document.title}`);
+}
+
 // What the diagrams look like: the computed colours of every shape and piece of text in them.
 // Diagrams drawn with the same Mermaid theme have the same set, whichever theme the app is in.
 function diagramColours() {
@@ -825,6 +866,7 @@ export async function runVisualTestIfRequested() {
     await checkTabEdgeScroll(outputDir);
     await checkPanelControls();
     await checkLinkPreview(outputDir);
+    await checkPdfMetadata(outputDir);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });

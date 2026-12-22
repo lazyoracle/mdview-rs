@@ -93,6 +93,7 @@ fn a4_print_info() -> Retained<NSPrintInfo> {
 fn run_print_operation(
     webview: &WKWebView,
     info: &NSPrintInfo,
+    job_title: &str,
     interactive: bool,
     done: PrintDone,
 ) -> Result<(), String> {
@@ -105,7 +106,7 @@ fn run_print_operation(
     let operation = unsafe { webview.printOperationWithPrintInfo(info) };
     operation.setShowsPrintPanel(interactive);
     operation.setShowsProgressPanel(interactive);
-    operation.setJobTitle(Some(&NSString::from_str("MDView")));
+    operation.setJobTitle(Some(&NSString::from_str(job_title)));
     // WebKit renders blank pages unless the print view has a real frame.
     if let Some(view) = operation.view() {
         view.setFrame(webview.bounds());
@@ -134,15 +135,18 @@ fn run_print_operation(
 }
 
 /// Shows the system print panel for the page (A4 default, backgrounds on).
-pub fn print(webview: &WKWebView) -> Result<(), String> {
+/// The job title is what the panel's "Save as PDF" suggests as the file name.
+pub fn print(webview: &WKWebView, job_title: &str) -> Result<(), String> {
     let info = a4_print_info();
-    run_print_operation(webview, &info, true, Box::new(|_| {}))
+    run_print_operation(webview, &info, job_title, true, Box::new(|_| {}))
 }
 
 /// Writes a paginated A4 PDF of the page to `path` without showing any UI.
+/// `title` becomes the PDF's Title.
 pub fn export_pdf(
     webview: &WKWebView,
     path: &Path,
+    title: &str,
     done: impl FnOnce(Result<(), String>) + 'static,
 ) -> Result<(), String> {
     let info = a4_print_info();
@@ -156,6 +160,7 @@ pub fn export_pdf(
     run_print_operation(
         webview,
         &info,
+        title,
         false,
         Box::new(move |success| {
             if success && path.is_file() {
