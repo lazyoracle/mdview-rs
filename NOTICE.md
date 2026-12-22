@@ -29,6 +29,7 @@ The app bundle contains the following JavaScript libraries:
 | --- | --- |
 | react, react-dom | MIT |
 | markdown-it | MIT |
+| markdown-it-footnote, markdown-it-emoji | MIT |
 | @mdit/plugin-tex | MIT |
 | KaTeX (including its fonts) | MIT |
 | mermaid (and its bundled dependencies, e.g. cytoscape, d3, dagre) | MIT / BSD-3-Clause / ISC |

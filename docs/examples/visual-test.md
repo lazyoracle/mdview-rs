@@ -73,6 +73,30 @@ This fixture checks **typography**, [links](https://example.com), inline code su
 
 > [!bug] Title-only callout
 
+## Task lists, footnotes and emoji
+
+- [x] A finished task
+- [ ] An open task with **bold text** and `code`
+  - [X] A nested finished task
+  - [ ] A nested open task
+- A plain bullet
+- [ ]no space after the box stays text
+
+1. [x] A numbered task
+2. [ ] Another numbered task
+
+> [!TIP]
+> - [x] A task in a callout
+
+Footnotes link to the notes at the end of the page.[^first] A note can have a name,[^named] and be used twice.[^first]
+
+Emoji: shipped :tada: :+1: :white_check_mark: :warning:, but `:tada:` in code stays, :not_a_thing: is left alone, and so is a smiley :).
+
+[^first]: The first note, with **formatting** and a [link](https://example.com).
+[^named]: A named note with two paragraphs.
+
+    Its second paragraph is indented.
+
 ## Mathematics
 
 Inline math: $E = mc^2$.

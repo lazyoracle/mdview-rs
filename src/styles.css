@@ -1095,6 +1095,82 @@ summary.callout-title::-webkit-details-marker {
   margin-left: 1.6em;
 }
 
+/* Task lists: read-only checkboxes in place of the bullet. They are drawn here
+   rather than left to the system, whose disabled checkbox is too faint. */
+.task-list-item {
+  list-style: none;
+}
+
+.task-checkbox {
+  --box: var(--muted);
+  --fill: var(--accent);
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 1.05em;
+  height: 1.05em;
+  margin: 0 0.5em 0.18em -1.55em;
+  border: 1.5px solid var(--box);
+  border-radius: 0.28em;
+  background: transparent center / 100% no-repeat;
+  vertical-align: middle;
+}
+
+.task-checkbox:checked {
+  border-color: var(--fill);
+  background-color: var(--fill);
+  background-image: var(--tick);
+}
+
+:root[data-theme="dark"] .task-checkbox {
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23111' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* Footnotes: a small superscript link, and the notes after a rule at the end. */
+.footnote-ref {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.footnote-ref a,
+.footnote-backref {
+  text-decoration: none;
+}
+
+.footnote-backref {
+  margin-left: 0.15em;
+}
+
+.footnotes-sep {
+  margin: 2.4em 0 1.2em;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.markdown-preview .footnotes-title {
+  margin: 0 0 0.5em;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.82em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.footnotes {
+  font-size: 0.92em;
+}
+
+.footnotes-list {
+  margin: 0;
+  padding-left: 1.6em;
+}
+
+.footnote-item p {
+  margin: 0.25em 0;
+}
+
 /* Syntax highlighting (highlight.js classes). The colours are GitHub's, light and dark; see --hl-* above. */
 .hljs-doctag,
 .hljs-keyword,
@@ -1381,6 +1457,17 @@ summary.callout-title::-webkit-details-marker {
 
   .callout {
     break-inside: avoid-page;
+  }
+
+  .footnote-item {
+    break-inside: avoid-page;
+  }
+
+  .task-checkbox,
+  :root[data-theme="dark"] .task-checkbox {
+    --box: #555555;
+    --fill: #2b2b2b;
+    --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 
   .markdown-table-wrapper,

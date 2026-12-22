@@ -8,6 +8,8 @@ import { ANCHOR_PREFIX, headingIds } from './links.js';
 const PANE_IDS = ['left', 'right'];
 // Matches the scroll-margin-top of headings.
 const HEADING_MARGIN = 16;
+// What a link's #fragment can point at: headings, and footnotes and their references.
+const TARGETS = ':is(h1, h2, h3, h4, h5, h6, li.footnote-item, sup.footnote-ref)';
 // How long a restored position is held while the page's height settles.
 const SETTLE_MS = 1500;
 
@@ -20,12 +22,12 @@ function paneElements(paneId) {
   return article ? { body, article } : null;
 }
 
-// Looked up inside one pane: both panes can hold headings with the same id.
-// Anchors written in HTML (<a name="x">, id="x") carry the prefix that stops a
-// document from taking the app's own ids (see safeHtml.js).
+// Looked up inside one pane: both panes can hold elements with the same id
+// (headings, footnotes). Anchors written in HTML (<a name="x">, id="x") carry the
+// prefix that stops a document from taking the app's own ids (see safeHtml.js).
 function findHeading(article, ids) {
   for (const id of ids) {
-    const heading = article.querySelector(`:is(h1, h2, h3, h4, h5, h6)#${CSS.escape(id)}`);
+    const heading = article.querySelector(`${TARGETS}#${CSS.escape(id)}`);
     if (heading) return heading;
     const anchor = article.querySelector(`#${CSS.escape(id.startsWith(ANCHOR_PREFIX) ? id : ANCHOR_PREFIX + id)}`);
     if (anchor) return anchor;
@@ -35,7 +37,9 @@ function findHeading(article, ids) {
 
 function headingTop(body, heading) {
   if (!heading) return 0;
-  const top = heading.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - HEADING_MARGIN;
+  // A footnote reference sits in a line of text, so leave that text around it.
+  const margin = heading.matches('sup') ? Math.round(body.clientHeight / 4) : HEADING_MARGIN;
+  const top = heading.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - margin;
   return Math.max(0, Math.round(top));
 }
 
