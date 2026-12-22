@@ -112,8 +112,7 @@ async function runSmokeTest(outputDir) {
   tab.dispatchEvent(new PointerEvent('pointerdown', point(from.x + 20, from.y + 10)));
   window.dispatchEvent(new PointerEvent('pointermove', point(from.x + 60, from.y + 40)));
   window.dispatchEvent(new PointerEvent('pointermove', point(to.x + to.width / 2, to.y + to.height / 2)));
-  await sleep(50);
-  if (!document.querySelector('[data-pane-id="left"].is-drop-target')) throw new Error('tab drag: no drop target');
+  await waitFor('the left pane to show as a drop target', () => document.querySelector('[data-pane-id="left"].is-drop-target'));
   window.dispatchEvent(new PointerEvent('pointerup', point(to.x + to.width / 2, to.y + to.height / 2)));
   await waitFor('tab dragged to the left pane', () =>
     document.querySelectorAll('[data-pane-id="right"] .tab').length === 0 &&
@@ -360,14 +359,16 @@ async function checkTabEdgeScroll(outputDir) {
   await waitFor('a marker where the tab would land', () => markers().length === 1, 4000);
   await invoke('visual_test_capture', { name: 'tab-edge-scroll.png' });
 
-  // Moving back to the middle stops it.
+  // Moving back to the middle stops it. "Stopped scrolling" cannot be waited for, so
+  // this is a fixed settle: the move updates the pointer synchronously, and the
+  // timer would have scrolled again within these 300 ms had it kept going.
   move(box().x + box().width / 2, middleY());
   await sleep(150);
   const parked = strip().scrollLeft;
   await sleep(300);
   if (strip().scrollLeft !== parked) throw new Error(`edge scroll: kept scrolling from ${parked} to ${strip().scrollLeft}`);
 
-  // Off the tab bar vertically, the edge does not scroll.
+  // Off the tab bar vertically, the edge does not scroll (another absence, so a fixed settle).
   const body = pane(home).querySelector('.document-body').getBoundingClientRect();
   move(rightEdge, body.y + body.height / 2);
   await sleep(300);
@@ -378,8 +379,9 @@ async function checkTabEdgeScroll(outputDir) {
   // window, so the wait is generous.)
   move(rightEdge, middleY());
   await waitFor('the tab bar to reach its end', atEnd, 20000);
-  await sleep(200);
-  if (markers().length !== 1) throw new Error(`edge scroll: expected a marker at the end, saw ${markers().length}`);
+  await waitFor('a marker at the end', () => markers().length === 1).catch(() => {
+    throw new Error(`edge scroll: expected a marker at the end, saw ${markers().length}`);
+  });
   release(rightEdge, middleY());
   await waitFor('the first tab to land last', () => tabNames(home).pop() === names[0]);
   const dropped = strip().scrollLeft;
@@ -396,8 +398,9 @@ async function checkTabEdgeScroll(outputDir) {
   move(box().x + 6, middleY());
   await waitFor('the tab bar to scroll back left', () => strip().scrollLeft < farRight - 100, 20000);
   await waitFor('the tab bar to reach its start', () => strip().scrollLeft === 0, 20000);
-  await sleep(200);
-  if (markers().length !== 1) throw new Error(`edge scroll: expected a marker at the start, saw ${markers().length}`);
+  await waitFor('a marker at the start', () => markers().length === 1).catch(() => {
+    throw new Error(`edge scroll: expected a marker at the start, saw ${markers().length}`);
+  });
   release(box().x + 6, middleY());
   await waitFor('that tab to land first', () => tabNames(home)[0] === visibleName);
   if (activeTab(home) !== activeBefore) throw new Error(`edge scroll: the active tab changed to ${activeTab(home)}`);
@@ -435,7 +438,9 @@ async function checkTabReorder(outputDir) {
     window.dispatchEvent(new PointerEvent('pointermove', pointer(start.x + 8, start.y)));
     const to = where();
     window.dispatchEvent(new PointerEvent('pointermove', pointer(to.x, to.y ?? start.y)));
-    await sleep(50);
+    // The insertion marker and drop-target outline are drawn by a React re-render
+    // that can land well after this returns, so callers wait for the thing they
+    // assert on rather than this helper sleeping for a fixed time.
     if (release) window.dispatchEvent(new PointerEvent('pointerup', pointer(to.x, to.y ?? start.y)));
     return to;
   };
@@ -443,13 +448,17 @@ async function checkTabReorder(outputDir) {
   if (order() !== 'abc' || activeTab(home) !== target('c')) throw new Error(`reorder: unexpected start ${order()} / ${activeTab(home)}`);
   // An inactive tab past its neighbour: the marker sits before the tab it lands in front of.
   const to = await dragTab('a', () => ({ x: centre('b').x + 12 }), false);
-  if (marked().join() !== `before ${target('c')}`) throw new Error(`reorder: marker was [${marked()}]`);
+  await waitFor('the marker before c', () => marked().join() === `before ${target('c')}`).catch(() => {
+    throw new Error(`reorder: marker was [${marked()}]`);
+  });
   if (pane(home).classList.contains('is-drop-target')) throw new Error('reorder: the pane was outlined as a drop target');
   await invoke('visual_test_capture', { name: 'tab-reorder.png' });
   window.dispatchEvent(new PointerEvent('pointerup', pointer(to.x, to.y ?? centre('a').y)));
   await waitFor('a to move past b', () => order() === 'bac');
   if (activeTab(home) !== target('c')) throw new Error(`reorder: the active tab changed to ${activeTab(home)}`);
-  if (marked().length) throw new Error('reorder: the marker stayed after the drop');
+  await waitFor('the marker to clear after the drop', () => !marked().length).catch(() => {
+    throw new Error('reorder: the marker stayed after the drop');
+  });
 
   // The active tab to the front of the group: left of the first tab it passes.
   await dragTab('c', () => ({ x: tabEl('b').getBoundingClientRect().x + 4 }));
@@ -458,7 +467,9 @@ async function checkTabReorder(outputDir) {
 
   // Dropping where it already is changes nothing, and neither does a tiny movement; that is a click.
   await dragTab('b', () => ({ x: centre('b').x + 3 }));
-  await sleep(100);
+  // Nothing appears when nothing moves, so there is no signal to wait for: a fixed
+  // settle, long enough for a wrongly applied reorder to have rendered.
+  await sleep(250);
   if (order() !== 'cba') throw new Error(`reorder: a drop in place changed the order to ${order()}`);
   tabEl('a').scrollIntoView({ block: 'nearest', inline: 'center' });
   const press0 = centre('a');
@@ -487,6 +498,7 @@ async function checkTabReorder(outputDir) {
   };
   await dragTab('b', middleOfOther, false);
   await waitFor('the other pane to show as a drop target', () => pane(other).classList.contains('is-drop-target'));
+  // Drawn from the same drag state as the outline, so it is settled by now.
   if (marked().length) throw new Error('reorder: a marker showed while dragging to the other pane');
   window.dispatchEvent(new PointerEvent('pointerup', pointer(middleOfOther().x, middleOfOther().y)));
   await waitFor('b to move to the other pane', () =>
