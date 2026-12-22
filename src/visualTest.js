@@ -201,6 +201,136 @@ async function checkCallouts() {
   document.querySelector('.document-body').scrollTo(0, 0);
 }
 
+// Task lists, footnotes and emoji in the fixture: checkboxes that are read-only and
+// read clearly, footnote links that are steps in the pane's history, and emoji that
+// are replaced except in code.
+async function checkTasksFootnotesEmoji() {
+  const { rgba, contrast } = colourTools();
+  const preview = () => pane('left').querySelector('.markdown-preview');
+  const boxes = () => Array.from(preview().querySelectorAll('input.task-checkbox'));
+  const section = () => preview().querySelector('#task-lists-footnotes-and-emoji');
+  if (!section()) throw new Error('tasks: the fixture has no task list section');
+
+  // Seven tasks, four of them done; none can be changed by clicking.
+  if (boxes().length !== 7) throw new Error(`tasks: ${boxes().length} checkboxes, expected 7`);
+  if (boxes().filter((box) => box.checked).length !== 4) throw new Error('tasks: the wrong number are checked');
+  if (!boxes().every((box) => box.disabled && box.type === 'checkbox')) throw new Error('tasks: a checkbox is not a disabled checkbox');
+  if (!boxes().every((box) => box.labels[0]?.textContent.trim())) throw new Error('tasks: a checkbox has no text label');
+  const first = boxes()[0];
+  click(first);
+  click(boxes()[1]);
+  if (!boxes()[0].checked || boxes()[1].checked) throw new Error(`tasks: clicking changed a checkbox (${boxes().map((box) => box.checked)})`);
+  if (!preview().textContent.includes('[ ]no space')) throw new Error('tasks: "[ ]no space" is not left as text');
+  if (getComputedStyle(first.closest('li')).listStyleType !== 'none') {
+    throw new Error('tasks: a task item still has its bullet');
+  }
+
+  // Emoji are replaced, but not in code; unknown names and emoticons stay.
+  const text = section().parentElement.textContent;
+  for (const emoji of ['🎉', '👍', '✅']) if (!text.includes(emoji)) throw new Error(`emoji: no ${emoji}`);
+  if (!Array.from(preview().querySelectorAll('code')).some((code) => code.textContent === ':tada:')) {
+    throw new Error('emoji: the shortcode in a code span was replaced');
+  }
+  for (const kept of [':not_a_thing:', ':).']) if (!text.includes(kept)) throw new Error(`emoji: ${kept} was changed`);
+
+  // Checked and unchecked look different and can be told from the page, in both themes and
+  // in a non-green theme colour.
+  const surface = (element) => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      const colour = rgba(getComputedStyle(node).backgroundColor);
+      if (colour[3] === 255) return colour;
+    }
+    return [255, 255, 255, 255];
+  };
+  const problems = [];
+  for (const theme of ['light', 'dark']) {
+    for (const id of ['green', 'purple']) {
+      await chooseAccent(id);
+      await setTheme(theme);
+      const [checked, open] = [boxes().find((box) => box.checked), boxes().find((box) => !box.checked)];
+      const page = surface(checked);
+      const checkedFill = rgba(getComputedStyle(checked).backgroundColor);
+      const openEdge = rgba(getComputedStyle(open).borderTopColor);
+      const openFill = rgba(getComputedStyle(open).backgroundColor);
+      if (contrast(checkedFill, page) < 3) problems.push(`${theme} ${id}: the checked box is ${contrast(checkedFill, page).toFixed(2)} against the page`);
+      if (contrast(openEdge, page) < 3) problems.push(`${theme} ${id}: the unchecked box's edge is ${contrast(openEdge, page).toFixed(2)} against the page`);
+      if (openFill[3] !== 0 && contrast(openFill, checkedFill) < 1.5) problems.push(`${theme} ${id}: the boxes look alike`);
+      section().scrollIntoView({ block: 'start' });
+      await sleep(300);
+      await invoke('visual_test_capture', { name: `tasks-${theme}-${id}.png` });
+    }
+  }
+  await setTheme('light');
+  await chooseAccent('green');
+  if (problems.length) throw new Error(`tasks: ${problems.join('; ')}`);
+
+  // Find in page looks through the checkbox labels and the notes.
+  for (const phrase of ['nested open task', 'second paragraph is indented']) {
+    if (!api.startFind(phrase, { forward: true, findNext: false }).matches) throw new Error(`find: no match for "${phrase}"`);
+  }
+  api.stopFind();
+
+  // Footnotes: references and notes are linked, and following them is history.
+  const refs = Array.from(preview().querySelectorAll('sup.footnote-ref a'), (anchor) => anchor.textContent);
+  if (refs.join() !== '1,2,1') throw new Error(`footnotes: references are numbered ${refs}`);
+  if (preview().querySelectorAll('.footnotes li.footnote-item').length !== 2) throw new Error('footnotes: expected two notes');
+  const view = body('left');
+  const inView = (element) => {
+    const [rect, area] = [element.getBoundingClientRect(), view.getBoundingClientRect()];
+    return rect.top >= area.top - 2 && rect.bottom <= area.bottom + 2;
+  };
+  const reference = () => preview().querySelector('[id="fnref:1"]');
+  const note = () => preview().querySelector('[id="fn:1"]');
+  section().scrollIntoView({ block: 'start' });
+  view.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  await sleep(300);
+  const start = view.scrollTop;
+  if (!inView(reference())) throw new Error('footnotes: the first reference is not in view from the section heading');
+  const backButton = historyButton('left', 'Back');
+  const forwardButton = historyButton('left', 'Forward');
+  const wasDisabled = backButton.disabled;
+
+  click(reference().querySelector('a'));
+  await waitFor('the footnote to scroll into view', () => inView(note()));
+  if (backButton.disabled) throw new Error('footnotes: following a reference is not a step in the history');
+  await invoke('visual_test_capture', { name: 'footnotes-jump.png' });
+
+  click(note().querySelector('a.footnote-backref'));
+  await waitFor('the ↩ link to return to the reference', () => inView(reference()) && !inView(note()));
+  click(backButton);
+  await waitFor('Back to return to the footnote', () => inView(note()) && !inView(reference()));
+  click(backButton);
+  await waitFor('Back to return to where the reader was', () => near('left', start));
+  if (backButton.disabled !== wasDisabled) throw new Error('footnotes: the history before the first jump changed');
+  click(forwardButton);
+  await waitFor('Forward to reach the footnote', () => inView(note()) && !inView(reference()));
+  click(forwardButton);
+  await waitFor('Forward to reach the reference', () => inView(reference()) && !inView(note()));
+
+  // The same document in both panes: a jump in one leaves the other where it was.
+  const tab = pane('left').querySelector('.tab.is-active');
+  tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 80 }));
+  await waitFor('the tab menu', () => document.querySelector('.tab-context-menu'));
+  Array.from(document.querySelectorAll('.tab-context-menu button')).find((button) => button.textContent === 'Split Right').click();
+  await waitFor('the document in both panes', () => pane('right') && showing('right', activeTab('left')));
+  await scrollTo('left', 0);
+  await scrollTo('right', 0);
+  const rightRef = pane('right').querySelector('[id="fnref:1"]');
+  rightRef.scrollIntoView({ block: 'center' });
+  body('right').dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  await sleep(300);
+  const leftBefore = body('left').scrollTop;
+  click(rightRef.querySelector('a'));
+  await waitFor('the right pane to reach its footnote', () => {
+    const [rect, area] = [pane('right').querySelector('[id="fn:1"]').getBoundingClientRect(), body('right').getBoundingClientRect()];
+    return rect.top >= area.top - 2 && rect.bottom <= area.bottom + 2;
+  });
+  if (Math.abs(body('left').scrollTop - leftBefore) > 2) throw new Error('footnotes: a jump in the right pane moved the left pane');
+  document.querySelector('[title="Split View"]').click();
+  await waitFor('a single pane', () => !document.querySelector('.workspace.is-split'));
+  await setTheme('light');
+}
+
 async function checkDiagramsSurviveRerender() {
   document.querySelector('[title="Help"]')?.click();
   await sleep(200);
@@ -687,10 +817,9 @@ async function checkLinkPreview(outputDir) {
   await waitFor('the status to clear once the document is replaced', () => showing(id, 'link-target.md') && !message().startsWith('/'));
 }
 
-// Syntax-highlighted code must be readable in every theme and colour: each piece of
-// text in a code block against the block's own background. Colours are read back by
-// painting them on a canvas, because computed styles may come back as oklch().
-async function checkCodeContrast() {
+// Colours are read back by painting them on a canvas, because computed styles
+// may come back as oklch(). Returns rgba() reading and WCAG contrast ratio.
+function colourTools() {
   const canvas = document.createElement('canvas');
   canvas.width = 1;
   canvas.height = 1;
@@ -710,6 +839,13 @@ async function checkCodeContrast() {
     const [high, low] = [luminance(first), luminance(second)].sort((a, b) => b - a);
     return (high + 0.05) / (low + 0.05);
   };
+  return { rgba, contrast };
+}
+
+// Syntax-highlighted code must be readable in every theme and colour: each piece of
+// text in a code block against the block's own background.
+async function checkCodeContrast() {
+  const { rgba, contrast } = colourTools();
   // The preview is re-rendered when the theme changes, so the blocks are looked up each time.
   const blocksNow = () => Array.from(document.querySelectorAll('.markdown-preview pre.hljs'));
   if (!blocksNow().some((block) => block.querySelector('code .hljs-keyword'))) throw new Error('code colours: no highlighted code block');
@@ -856,6 +992,7 @@ export async function runVisualTestIfRequested() {
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
     await checkTablesWrap();
     await checkCallouts();
+    await checkTasksFootnotesEmoji();
     await checkCodeContrast();
     await checkDiagramsSurviveRerender();
     await checkPrintDiagrams();
