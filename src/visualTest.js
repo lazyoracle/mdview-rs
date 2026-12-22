@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { api, emitForTest } from './api.js';
 import { ACCENTS } from './accents.js';
+import { withLightDiagrams } from './diagrams.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -733,6 +734,60 @@ async function checkCodeContrast() {
   if (problems.length) throw new Error(`code colours: ${problems.length} unreadable: ${problems.slice(0, 6).join('; ')}`);
 }
 
+// What the diagrams look like: the computed colours of every shape and piece of text in them.
+// Diagrams drawn with the same Mermaid theme have the same set, whichever theme the app is in.
+function diagramColours() {
+  const looks = new Set();
+  for (const svg of document.querySelectorAll('.markdown-preview .mermaid-block svg')) {
+    for (const element of svg.querySelectorAll('rect, polygon, path, line, circle, text, .nodeLabel, .edgeLabel, .messageText')) {
+      const style = getComputedStyle(element);
+      // An SVG shape's `color` is only inherited from the page, so it says nothing about the diagram.
+      looks.add(`${element.tagName}|${style.fill}|${style.stroke}|${element instanceof SVGElement ? '' : style.color}`);
+    }
+  }
+  return Array.from(looks).sort().join('\n');
+}
+
+// A PDF or print from dark mode must show light-theme diagrams, and the screen must go back
+// to dark ones afterwards, also when the save panel is cancelled or the export fails.
+async function checkPrintDiagrams() {
+  const diagramCount = () => document.querySelectorAll('.markdown-preview .mermaid-block svg').length;
+  await setTheme('light');
+  await waitFor('light diagrams', () => diagramCount() >= 2);
+  const light = diagramColours();
+  await setTheme('dark');
+  await waitFor('dark diagrams', () => diagramCount() >= 2);
+  const dark = diagramColours();
+  if (dark === light) throw new Error('print diagrams: the dark and light diagrams look the same, so nothing can be checked');
+
+  let during = null;
+  await withLightDiagrams(async () => {
+    during = diagramColours();
+  });
+  if (during !== light) {
+    const unexpected = during.split('\n').filter((look) => !light.split('\n').includes(look));
+    throw new Error(`print diagrams: while printing from dark mode the diagrams are not drawn in the light theme (${unexpected.length} differ, e.g. ${unexpected.slice(0, 3).join(' ; ')})`);
+  }
+  if (diagramColours() !== dark) throw new Error('print diagrams: the diagrams are not dark again after printing');
+
+  // Cancel on the save panel: the command returns false. A failure: it throws.
+  if ((await withLightDiagrams(async () => false)) !== false) throw new Error('print diagrams: the result of the print was lost');
+  if (diagramColours() !== dark) throw new Error('print diagrams: the diagrams are not dark again after cancelling');
+  await withLightDiagrams(async () => {
+    throw new Error('export failed');
+  }).catch(() => {});
+  if (diagramColours() !== dark) throw new Error('print diagrams: the diagrams are not dark again after a failed export');
+
+  // A normal theme switch afterwards still draws in the right theme.
+  await setTheme('light');
+  await waitFor('light diagrams after printing', () => diagramCount() >= 2);
+  if (diagramColours() !== light) throw new Error('print diagrams: switching to light mode after printing drew the wrong theme');
+  await setTheme('dark');
+  await waitFor('dark diagrams after printing', () => diagramCount() >= 2);
+  if (diagramColours() !== dark) throw new Error('print diagrams: switching to dark mode after printing drew the wrong theme');
+  await setTheme('light');
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -743,13 +798,14 @@ export async function runVisualTestIfRequested() {
     await setTheme('dark');
     await invoke('visual_test_capture', { name: 'dark.png' });
     // Exported from dark mode, the PDF is still printed on white paper.
-    await invoke('visual_test_pdf', { name: 'print-a4-dark.pdf' });
+    await withLightDiagrams(() => invoke('visual_test_pdf', { name: 'print-a4-dark.pdf' }));
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
     await checkTablesWrap();
     await checkCallouts();
     await checkCodeContrast();
     await checkDiagramsSurviveRerender();
+    await checkPrintDiagrams();
     await checkAccents();
     await runSmokeTest(outputDir);
     await checkNavigation(outputDir);
