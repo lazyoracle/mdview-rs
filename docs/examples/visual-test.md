@@ -143,3 +143,46 @@ import pandas as np
 ## Image
 
 ![Markdown Viewer interface](../screenshot.png)
+
+## Raw HTML
+
+A small, safe subset of HTML is shown, <!-- a hidden note that must never be visible --> such as <kbd>Ctrl</kbd> + <kbd>C</kbd>, H<sub>2</sub>O, x<sup>2</sup>, <mark>marked text</mark>, <ins>inserted</ins>, <abbr title="HyperText Markup Language">HTML</abbr>, and <a href="#raw-html">a link to this section</a>.
+
+<!--
+  A block comment that spans several lines and holds <b>tags</b>.
+-->
+
+<p align="center">
+  <img src="../screenshot.png" alt="Centred screenshot" width="240">
+</p>
+
+<details>
+<summary>A closed details block</summary>
+
+It holds **Markdown** after a blank line, a list and code:
+
+- one
+- two
+
+```js
+console.log('inside details');
+```
+
+</details>
+
+<details open>
+<summary>An open details block</summary>
+
+Open from the start, with a [Markdown link](https://example.com).
+
+</details>
+
+<table>
+  <tr><th>Raw table</th><th align="right">Right-aligned</th></tr>
+  <tr><td>wrapped like the Markdown ones</td><td align="right">1</td></tr>
+</table>
+
+<picture>
+  <source srcset="../screenshot.png" media="(prefers-color-scheme: dark)">
+  <img src="../screenshot.png" alt="Picture with a source" width="120">
+</picture>

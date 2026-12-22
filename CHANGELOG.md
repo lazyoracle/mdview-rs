@@ -4,6 +4,7 @@
 
 ### Added
 
+- A safe subset of raw HTML in documents: `<!-- comments -->` are no longer shown, and `<details>`, `<kbd>`, `<sub>`, `<sup>`, `<mark>`, `<br>`, links, `<img>` and `<picture>` (relative paths work as in Markdown), tables, lists and the other common text tags render instead of appearing as literal text. Scripts, styles, frames, forms, SVG, event handlers and `javascript:` links are never rendered. A tag like that which is never closed (a stray `<select>` on a line of its own) is shown as text instead of hiding the rest of the file.
 - Task lists (`- [ ]` and `- [x]`) are shown as read-only checkboxes, footnotes (`[^1]` and `[^1]: text`) as superscript links with a Footnotes section at the end and ↩ links back (each jump is a step in the pane's back/forward history), and emoji shortcodes such as `:tada:` as emoji, but not inside code.
 - Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
 - Hovering a link (or tabbing to it) shows where it goes in the status bar: the address of a web link, the `#section` of an in-page link, or the full path of a link to another file.

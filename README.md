@@ -26,6 +26,7 @@ Measured on Apple Silicon, macOS 27, with `docs/examples/analysis-notes.md` open
 - YAML frontmatter shown as a table at the top of the document
 - Task lists (`- [x]`, shown as read-only checkboxes), footnotes (`[^1]`, with ↩ links back that work with back and forward) and emoji shortcodes (`:tada:`)
 - Callouts, both GitHub alerts (`> [!NOTE]`) and Obsidian callouts (`> [!tip]- Custom title`, foldable and nestable)
+- A safe subset of raw HTML, since documents are not trusted: `<!-- comments -->` are hidden, and `<details>`/`<summary>`, `<kbd>`, `<sub>`/`<sup>`, `<mark>`, `<br>`, `<a>`, `<img>`/`<picture>`, tables, lists, headings and a few more text tags render (relative links and images work as in Markdown). Scripts, styles, frames, forms, SVG/MathML, event handlers, `class`/`style`, and `javascript:` or `data:` links never do
 - Light/dark mode toggle, with six theme colours (green, blue, purple, rose, orange, graphite)
 - Zoom with ⌘+/⌘−/⌘0, Ctrl+scroll, or trackpad pinch
 - Outline (collapsible), recent files (remove one with its ×), find in page with highlighted matches, print, and paginated A4 PDF export (named after the file, titled from the document, no author)

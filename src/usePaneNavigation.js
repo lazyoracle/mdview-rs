@@ -3,7 +3,7 @@
 // without each of them having to say so.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { emptyHistory, lastScroll, rememberScroll, targetIndex, travel, visit } from './history.js';
-import { headingIds } from './links.js';
+import { ANCHOR_PREFIX, headingIds } from './links.js';
 
 const PANE_IDS = ['left', 'right'];
 // Matches the scroll-margin-top of headings.
@@ -22,11 +22,15 @@ function paneElements(paneId) {
   return article ? { body, article } : null;
 }
 
-// Looked up inside one pane: both panes can hold elements with the same id.
+// Looked up inside one pane: both panes can hold elements with the same id
+// (headings, footnotes). Anchors written in HTML (<a name="x">, id="x") carry the
+// prefix that stops a document from taking the app's own ids (see safeHtml.js).
 function findHeading(article, ids) {
   for (const id of ids) {
     const heading = article.querySelector(`${TARGETS}#${CSS.escape(id)}`);
     if (heading) return heading;
+    const anchor = article.querySelector(`#${CSS.escape(id.startsWith(ANCHOR_PREFIX) ? id : ANCHOR_PREFIX + id)}`);
+    if (anchor) return anchor;
   }
   return null;
 }
