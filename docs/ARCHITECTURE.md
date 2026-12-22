@@ -38,6 +38,7 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 
 - **The visual test has its own webview storage** (`profile_identifier`, macOS 14+), so its saved layout (localStorage) can't mix with `npm run dev`'s.
 - **Tab-drag edge scrolling** moves by elapsed time (`scrollDistance` in `tabOrder.js`), not by counting timer ticks: WebKit throttles timers in a covered window to about one a second, which made a tick-counted scroll crawl. A long pause is capped so it never becomes a jump.
+- **Code block colours** are the `--hl-*` variables in `styles.css` (light and dark sets, light again in `@media print`), not a highlight.js stylesheet: the stock `github.css` is light-only and left dark text on the dark block. The light set is github.css's own colours, kept as they were, so a few are under 4.5:1 (`highlight.test.js` holds light to 3:1 and dark to 4.5:1).
 - **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
 - **Don't add `content-visibility: auto` to the preview.** Off-screen blocks then have no real height, and smooth scrolls to a heading miss by thousands of pixels in long documents. It does make layout of very large files about twice as fast.
 - **Restoring a scroll position** re-applies it for a short while, because images and diagrams finish loading late.
