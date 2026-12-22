@@ -101,6 +101,22 @@ const CLOSES = {
 };
 const INLINE_TAGS = new Set(['a', 'b', 'strong', 'i', 'em', 'u', 's', 'del', 'ins', 'mark', 'kbd', 'sub', 'sup', 'small', 'abbr', 'q', 'cite', 'samp', 'var', 'span', 'code']);
 
+// The HTML parser closes elements by itself in a few places, and an end tag we write then closes
+// something else: a <table> start tag while the parser is in one of its table modes (the nearest table
+// part open is a table, section or row, not a cell or caption) closes that table, and a heading start
+// tag closes a heading that is the current node. Both are kept from happening (see `inTableMode` and
+// `closeHeading`), so a stray </div> or </h2> can never close one of the app's own wrappers.
+const TABLE_STRUCTURE = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr']);
+const TABLE_CELLS = new Set(['td', 'th', 'caption']);
+const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+// Markdown blocks that never hold a table (every other container might: a block quote, a list, a
+// table of its own, a footnote section).
+const HOLDS_NO_TABLE = new Set(['paragraph_open', 'heading_open']);
+
+// All the colspan and rowspan a document may use, in extra rows and columns summed over its cells:
+// WebKit's table layout takes seconds for a few thousand large spans, and minutes for more.
+const MAX_SPAN_TOTAL = 5000;
+
 const MAX_OPEN = 100;
 const MAX_URL = 8192;
 const MAX_TEXT_ATTRIBUTE = 2000;
@@ -287,7 +303,9 @@ class HtmlFilter {
     this.options = options;
     this.stack = [];
     this.depth = 0; // how many Markdown containers (block quotes, list items, ...) are open
+    this.containers = []; // the token type of each open Markdown container
     this.base = 0; // inside one inline token: the stack height where it started
+    this.spanBudget = MAX_SPAN_TOTAL; // what is left of MAX_SPAN_TOTAL
     this.skip = null; // { tag, count, depth } while the content of a dropped element is being skipped
   }
 
@@ -366,6 +384,13 @@ class HtmlFilter {
       if (!placed.ok) return html;
     }
     if (this.stack.length >= MAX_OPEN && !spec.void) return html;
+    if (name === 'table' && this.inTableMode()) return html;
+    if (HEADINGS.has(name)) {
+      const closed = this.closeHeading();
+      if (closed === null) return html;
+      html += closed;
+    }
+    if (name === 'td' || name === 'th') this.limitSpans(attributes);
     const built = buildAttributes(name, spec, attributes, this.options);
     if (built === null) return html;
     if (spec.void) return `${html}<${name}${built}>`;
@@ -404,6 +429,52 @@ class HtmlFilter {
     return '';
   }
 
+  // A cell's colspan and rowspan are dropped once the document has used up MAX_SPAN_TOTAL.
+  limitSpans(attributes) {
+    let extra = 0;
+    for (const name of ['colspan', 'rowspan']) {
+      if (attributes.has(name)) extra += Math.max(0, Number(VALIDATORS[name](attributes.get(name))) - 1);
+    }
+    if (extra > this.spanBudget) {
+      attributes.delete('colspan');
+      attributes.delete('rowspan');
+    } else {
+      this.spanBudget -= extra;
+    }
+  }
+
+  // True while the parser would be in a table mode, where a <table> start tag closes the table.
+  inTableMode() {
+    for (let k = this.stack.length - 1; k >= 0; k -= 1) {
+      const { tag } = this.stack[k];
+      if (TABLE_CELLS.has(tag)) return false;
+      if (TABLE_STRUCTURE.has(tag)) return true;
+    }
+    return false;
+  }
+
+  // A Markdown block that can hold a table starts: a raw table's rows and sections are closed first,
+  // as the parser would close them anyway, so the table the Markdown makes is not read as a new
+  // table inside them.
+  closeTables() {
+    let html = '';
+    while (this.inTableMode()) {
+      const top = this.stack.at(-1);
+      if (top.depth !== this.depth) break;
+      html += this.stack.pop().close;
+    }
+    return html;
+  }
+
+  // A heading starts. A heading that is the current node is closed by the parser, so it is closed
+  // here too. Returns the end tag to write, or null when the current node is a Markdown heading (a
+  // raw heading inside it is dropped).
+  closeHeading() {
+    const top = this.stack.at(-1);
+    if (top && top.depth === this.depth && this.stack.length > this.base) return HEADINGS.has(top.tag) ? this.stack.pop().close : '';
+    return this.containers.at(-1) === 'heading_open' ? null : '';
+  }
+
   popTo(height) {
     let html = '';
     while (this.stack.length > height) html += this.stack.pop().close;
@@ -411,8 +482,9 @@ class HtmlFilter {
   }
 
   // A Markdown container opens or closes (block quote, list item, paragraph, ...).
-  enter() {
+  enter(type) {
     this.depth += 1;
+    this.containers.push(type);
   }
 
   leave() {
@@ -420,6 +492,7 @@ class HtmlFilter {
     while (this.stack.length > this.base && this.stack.at(-1).depth >= this.depth) html += this.stack.pop().close;
     if (this.skip && this.skip.depth >= this.depth) this.skip = null;
     this.depth -= 1;
+    this.containers.pop();
     return html;
   }
 
@@ -474,6 +547,11 @@ function walk(tokens, filter, inline) {
   const open = [];
   for (const token of tokens) {
     let dropped = false;
+    if (!inline && token.nesting > 0) {
+      // See `inTableMode` and `closeHeading`: Markdown blocks the parser would read inside a raw table or heading.
+      const rest = (HOLDS_NO_TABLE.has(token.type) ? '' : filter.closeTables()) + (token.type === 'heading_open' ? filter.closeHeading() ?? '' : '');
+      if (rest) out.push(htmlToken('html_block', rest));
+    }
     if (token.nesting < 0) {
       const start = open.pop();
       const skipped = start?.skipped && filter.skip;
@@ -503,7 +581,7 @@ function walk(tokens, filter, inline) {
     }
     if (token.nesting > 0) {
       open.push({ index: out.length - 1, skipped: Boolean(filter.skip) });
-      filter.enter();
+      filter.enter(token.type);
     }
   }
   return out;

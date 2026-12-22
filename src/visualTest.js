@@ -1064,8 +1064,10 @@ async function checkRawHtml(outputDir) {
   await waitFor('raw-hostile.md to open', () => ['left', 'right'].some((paneId) => pane(paneId) && showing(paneId, 'raw-hostile.md')));
   const hostile = ['left', 'right'].find((paneId) => pane(paneId) && showing(paneId, 'raw-hostile.md'));
   await waitFor('the hostile document to render', () => pane(hostile).querySelector('.markdown-preview')?.textContent.includes('End of the hostile document.'));
-  const hostileArticle = pane(hostile).querySelector('.markdown-preview');
+  let hostileArticle = pane(hostile).querySelector('.markdown-preview');
   await sleep(1200);
+  // The file watcher can re-render the article during the sleep, which leaves the first element detached.
+  hostileArticle = pane(hostile).querySelector('.markdown-preview');
   await invoke('visual_test_capture', { name: 'raw-hostile.png' });
   if (window.__pwned !== undefined) throw new Error(`raw HTML: a payload ran (${window.__pwned})`);
   const found = rawHtmlProblems(hostileArticle);
