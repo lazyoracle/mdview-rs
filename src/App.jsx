@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import MarkdownIt from 'markdown-it';
 import { tex } from '@mdit/plugin-tex';
@@ -56,6 +56,8 @@ import { emoji } from './emoji.js';
 import { footnotes } from './footnotes.js';
 import { renderFrontmatter } from './frontmatter.js';
 import { safeHtml, stripHtmlComments } from './safeHtml.js';
+import { lineInView, showLineInEditor, showLineInPreview } from './scrollSyncDom.js';
+import { linesBefore, sourceLines } from './sourceLines.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { taskLists } from './taskLists.js';
@@ -239,6 +241,9 @@ function createMarkdownRenderer() {
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
 
+  // After the rules above, so it wraps the final code renderer; before the filter, which comes last.
+  md.use(sourceLines);
+
   // Last, so it sees what every other rule and plugin produced.
   return md.use(safeHtml, {
     resolveLink: (href, env) => resolveLocalReference(href, env.baseDirectory),
@@ -256,6 +261,7 @@ function renderMarkdown(content, filePath, assetVersion) {
     assetVersion
   };
   const frontmatter = renderFrontmatter(content || '');
+  env.lineOffset = linesBefore(content || '', frontmatter.body);
   const html = frontmatter.html + markdown.render(frontmatter.body, env);
   return { html, headings: env.headings };
 }
@@ -1458,6 +1464,21 @@ function Pane({
   const showLink = (event) => onLinkHover(linkLabel(event.target.closest?.('a')?.getAttribute('href')));
   const hideLink = () => onLinkHover('');
 
+  // Swapping between the view and the editor keeps the place: the line at the top is
+  // read before the swap and shown again once the other one has rendered.
+  const placeToKeep = useRef(null);
+  const toggleEdit = () => {
+    placeToKeep.current = lineInView(paneRef.current.querySelector('.document-body'));
+    onToggleEdit();
+  };
+  useLayoutEffect(() => {
+    const line = placeToKeep.current;
+    placeToKeep.current = null;
+    const body = paneRef.current?.querySelector('.document-body');
+    if (line === null || !body || !doc) return undefined;
+    return doc.isEditing ? showLineInEditor(body, line) : showLineInPreview(body, line);
+  }, [doc?.id, doc?.isEditing]);
+
   // The link that was shown is gone once the document is replaced or re-rendered.
   useEffect(() => {
     onLinkHover('');
@@ -1573,7 +1594,7 @@ function Pane({
                   Reload
                 </button>
               )}
-              <button type="button" onClick={onToggleEdit}>
+              <button type="button" onClick={toggleEdit}>
                 {doc.isEditing ? <Check size={16} /> : <Edit3 size={16} />}
                 {doc.isEditing ? 'View' : 'Edit'}
               </button>

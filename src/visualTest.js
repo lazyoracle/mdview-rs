@@ -5,6 +5,7 @@ import { api, emitForTest } from './api.js';
 import { ACCENTS } from './accents.js';
 import { pdfExportOptions } from './documentTitle.js';
 import { withLightDiagrams } from './diagrams.js';
+import { lineInView } from './scrollSyncDom.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1224,6 +1225,105 @@ async function checkRawHtml(outputDir) {
   await waitFor('the hostile tab to close', () => !tabNames(hostile).includes('raw-hostile.md'));
 }
 
+// Swapping between the view and the editor keeps the reader's place.
+async function checkEditKeepsPlace(outputDir) {
+  const long = (n) => `Paragraph ${n}. ${'a wrapped line of words '.repeat(40)}`;
+  const sections = Array.from({ length: 40 }, (_, i) => {
+    const n = i + 1;
+    return [
+      `## Section ${n}`,
+      '',
+      n % 3 === 0 ? long(n) : `Short paragraph ${n}.`,
+      '',
+      n % 5 === 0 ? ['```js', ...Array.from({ length: 6 }, (_, k) => `const v${k} = ${k};`), '```', ''].join('\n') : `- item ${n}\n- item ${n + 1}\n`
+    ].join('\n');
+  });
+  await api.writeFile(`${outputDir}/edit-place.md`, ['---', 'title: Place', 'tags: [one, two]', '---', '', '# Place', '', ...sections].join('\n'));
+  emitForTest('files:open', [`${outputDir}/edit-place.md`]);
+  await waitFor('edit-place.md to open', () => ['left', 'right'].some((id) => pane(id) && showing(id, 'edit-place.md')));
+  const id = ['left', 'right'].find((paneId) => pane(paneId) && showing(paneId, 'edit-place.md'));
+  const action = (label) => Array.from(pane(id).querySelectorAll('.document-actions button')).find((button) => button.textContent.trim() === label);
+  const heading = (n) => pane(id).querySelector(`#section-${n}`);
+  const fromTop = (n) => heading(n).getBoundingClientRect().top - body(id).getBoundingClientRect().top;
+  const settle = async () => {
+    body(id).dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    await sleep(250);
+  };
+
+  // Where a source line is in the editor, measured on the editor itself: cut the text
+  // off before the line and see how tall it is.
+  const lineTop = (editor, line) => {
+    const { value, scrollTop, selectionStart } = editor;
+    const style = getComputedStyle(editor);
+    editor.value = value.split('\n').slice(0, line).join('\n') + (line > 0 ? '\n' : '');
+    const top = line === 0 ? parseFloat(style.paddingTop) : editor.scrollHeight - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight);
+    editor.value = value;
+    editor.setSelectionRange(selectionStart, selectionStart);
+    editor.scrollTop = scrollTop;
+    return top;
+  };
+  const lineOf = (editor, text) => editor.value.split('\n').indexOf(text);
+
+  // View -> editor: Section 25 is at the top of the view, so it is at the top of the editor.
+  await sleep(300);
+  body(id).scrollTop += fromTop(25);
+  await settle();
+  if (Math.abs(fromTop(25)) > 2) throw new Error(`edit place: could not put Section 25 at the top (${fromTop(25)})`);
+  action('Edit').click();
+  await waitFor('the editor', () => pane(id).querySelector('.editor'));
+  await sleep(300);
+  const editor = pane(id).querySelector('.editor');
+  const line25 = lineOf(editor, '## Section 25');
+  const wanted25 = lineTop(editor, line25);
+  if (editor.scrollTop < 100 || Math.abs(editor.scrollTop - wanted25) > 3) {
+    throw new Error(`edit place: the editor is at ${editor.scrollTop}, Section 25 is at ${wanted25} (line ${line25})`);
+  }
+  const caretLine = editor.value.slice(0, editor.selectionStart).split('\n').length - 1;
+  if (caretLine !== line25) throw new Error(`edit place: the caret is on line ${caretLine}, not ${line25}`);
+
+  // Editor -> view: Section 30 is at the top of the editor, so it is at the top of the view.
+  const line30 = lineOf(editor, '## Section 30');
+  editor.scrollTop = lineTop(editor, line30);
+  await sleep(100);
+  const editorTop30 = editor.scrollTop;
+  const lineAtEditorTop = lineInView(body(id));
+  action('View').click();
+  await waitFor('the view', () => pane(id).querySelector('.markdown-preview'));
+  await sleep(500);
+  // A line a few pixels short of the heading's own is read as the blank line above it, so
+  // the view may stop at the top of the heading's margin: well under one screen's worth.
+  const margin = heading(30) ? parseFloat(getComputedStyle(heading(30)).marginTop) : 0;
+  if (!heading(30) || fromTop(30) < -4 || fromTop(30) > margin + 6) {
+    throw new Error(
+      `edit place: Section 30 is ${heading(30) && fromTop(30)}px from the top of the view (scrollTop ${body(id).scrollTop}); ` +
+        `the editor was at ${editorTop30} for line ${line30} and the app read it as line ${lineAtEditorTop}, ` +
+        `the view says the heading is line ${heading(30)?.dataset.line}, and it now reads the top of the view as line ${lineInView(body(id))}`
+    );
+  }
+
+  // Both ways at the very top, with frontmatter above the first block.
+  body(id).scrollTop = 0;
+  await settle();
+  action('Edit').click();
+  await waitFor('the editor again', () => pane(id).querySelector('.editor'));
+  await sleep(300);
+  if (pane(id).querySelector('.editor').scrollTop > 2) throw new Error(`edit place: the top of the view became ${pane(id).querySelector('.editor').scrollTop} in the editor`);
+  action('View').click();
+  await waitFor('the view again', () => pane(id).querySelector('.markdown-preview'));
+  await sleep(300);
+  if (body(id).scrollTop > 2) throw new Error(`edit place: the top of the editor became ${body(id).scrollTop} in the view`);
+
+  // A long way down and back: the same section is still at the top.
+  body(id).scrollTop += fromTop(38);
+  await settle();
+  action('Edit').click();
+  await waitFor('the editor for the round trip', () => pane(id).querySelector('.editor'));
+  await sleep(300);
+  action('View').click();
+  await waitFor('the view for the round trip', () => pane(id).querySelector('.markdown-preview'));
+  await waitFor('Section 38 back at the top', () => heading(38) && Math.abs(fromTop(38)) < 60);
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -1252,6 +1352,7 @@ export async function runVisualTestIfRequested() {
     await checkLinkPreview(outputDir);
     await checkPdfMetadata(outputDir);
     await checkRawHtml(outputDir);
+    await checkEditKeepsPlace(outputDir);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });
