@@ -46,3 +46,16 @@ export function renderFrontmatter(content) {
     return { html: `<pre class="hljs frontmatter"><code>${escapeHtml(source)}</code></pre>`, body };
   }
 }
+
+// The `title:` field, trimmed, or '' when there is none (or it is not text).
+export function frontmatterTitle(content) {
+  const match = BLOCK.exec(content ?? '');
+  if (!match) return '';
+  try {
+    const data = parse(match[1] ?? '', YAML_OPTIONS);
+    const title = data instanceof Map ? data.get('title') : '';
+    return typeof title === 'string' ? title.trim() : '';
+  } catch {
+    return '';
+  }
+}

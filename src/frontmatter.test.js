@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderFrontmatter } from './frontmatter.js';
+import { frontmatterTitle, renderFrontmatter } from './frontmatter.js';
 
 const row = (key, value) => `<tr><th scope="row">${key}</th><td>${value}</td></tr>`;
 const table = (...rows) => `<table><tbody>${rows.join('')}</tbody></table>`;
@@ -93,3 +93,13 @@ for (const [name, content] of [
     assert.deepEqual(renderFrontmatter(content), { html: '', body: content });
   });
 }
+
+test('frontmatterTitle returns the trimmed title field, or an empty string', () => {
+  assert.equal(frontmatterTitle('---\ntitle:   My note  \n---\nBody'), 'My note');
+  assert.equal(frontmatterTitle('---\ndate: 2026-01-01\n---\nBody'), '');
+  assert.equal(frontmatterTitle('---\ntitle:\n---\nBody'), '');
+  assert.equal(frontmatterTitle('---\ntitle: [a]\n---\nBody'), '');
+  assert.equal(frontmatterTitle('title: not frontmatter'), '');
+  assert.equal(frontmatterTitle('---\ntitle: [broken\n---\nBody'), '');
+  assert.equal(frontmatterTitle(undefined), '');
+});

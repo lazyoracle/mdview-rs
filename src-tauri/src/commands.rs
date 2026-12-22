@@ -2,6 +2,7 @@
 
 use crate::files::{self, LoadedDocument, MARKDOWN_EXTENSIONS};
 use crate::macos;
+use crate::pdf;
 use crate::state::{self, AppState, DARK_BACKGROUND, LIGHT_BACKGROUND};
 use crate::updates;
 use objc2_web_kit::WKWebView;
@@ -231,18 +232,34 @@ pub fn open_path_or_url(app: AppHandle, target: String) {
 
 // ------------------------------------------------------------ print and PDF
 
+/// The print job's title: what the system suggests as the name of a PDF saved
+/// from the print panel, and what an exported PDF gets as its Title.
+fn job_title(title: Option<String>) -> String {
+    title
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "MDView".into())
+}
+
 #[tauri::command]
-pub async fn print(window: WebviewWindow) -> CmdResult<()> {
-    with_wkwebview(&window, |webview, tx| {
-        let _ = tx.send(macos::print(webview));
+pub async fn print(window: WebviewWindow, title: Option<String>) -> CmdResult<()> {
+    let title = job_title(title);
+    with_wkwebview(&window, move |webview, tx| {
+        let _ = tx.send(macos::print(webview, &title));
     })
     .await?
 }
 
-async fn export_pdf_to(window: &WebviewWindow, path: PathBuf) -> CmdResult<()> {
+async fn export_pdf_to(
+    window: &WebviewWindow,
+    path: PathBuf,
+    title: Option<String>,
+) -> CmdResult<()> {
+    let title = job_title(title);
+    let saved = path.clone();
     let rx = with_wkwebview(window, move |webview, tx| {
         let (done_tx, done_rx) = oneshot::channel();
-        match macos::export_pdf(webview, &path, move |result| {
+        match macos::export_pdf(webview, &path, &title, move |result| {
             let _ = done_tx.send(result);
         }) {
             Ok(()) => {
@@ -254,11 +271,18 @@ async fn export_pdf_to(window: &WebviewWindow, path: PathBuf) -> CmdResult<()> {
         }
     })
     .await??;
-    rx.await.map_err(err)?
+    rx.await.map_err(err)??;
+    // The system's PDF writer can put the account's full name in the Author
+    // field: leave it blank rather than hand it out in a shared file.
+    pdf::blank_author_in_file(&saved).map_err(err)
 }
 
 #[tauri::command]
-pub async fn print_pdf(window: WebviewWindow, default_path: Option<String>) -> CmdResult<bool> {
+pub async fn print_pdf(
+    window: WebviewWindow,
+    default_path: Option<String>,
+    title: Option<String>,
+) -> CmdResult<bool> {
     let picked = window
         .dialog()
         .file()
@@ -275,7 +299,7 @@ pub async fn print_pdf(window: WebviewWindow, default_path: Option<String>) -> C
     if path.exists() {
         std::fs::remove_file(&path).map_err(err)?;
     }
-    export_pdf_to(&window, path).await?;
+    export_pdf_to(&window, path, title).await?;
     Ok(true)
 }
 
@@ -483,10 +507,24 @@ pub async fn visual_test_pdf(
     window: WebviewWindow,
     state: State<'_, AppState>,
     name: String,
+    title: Option<String>,
 ) -> CmdResult<()> {
     let path = visual_test_path(&state, &name)?;
     let _ = std::fs::remove_file(&path);
-    export_pdf_to(&window, path).await
+    export_pdf_to(&window, path, title).await
+}
+
+/// The Title and Author of a PDF the visual test exported.
+#[tauri::command]
+pub fn visual_test_pdf_info(
+    state: State<'_, AppState>,
+    name: String,
+) -> CmdResult<serde_json::Value> {
+    let bytes = std::fs::read(visual_test_path(&state, &name)?).map_err(err)?;
+    Ok(serde_json::json!({
+        "title": pdf::info_field(&bytes, "Title"),
+        "author": pdf::info_field(&bytes, "Author"),
+    }))
 }
 
 /// Simulates an editor's atomic save (temp file + rename) for the smoke test.
@@ -526,6 +564,13 @@ pub fn visual_test_finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_job_title_falls_back_to_the_app_name() {
+        assert_eq!(job_title(Some("  Project plan ".into())), "Project plan");
+        assert_eq!(job_title(Some("   ".into())), "MDView");
+        assert_eq!(job_title(None), "MDView");
+    }
 
     #[test]
     fn launchable_files_are_detected() {

@@ -13,6 +13,7 @@ mod commands;
 mod files;
 mod macos;
 mod menu;
+mod pdf;
 mod settings;
 mod state;
 mod updates;
@@ -98,6 +99,7 @@ fn main() {
             commands::visual_test_config,
             commands::visual_test_capture,
             commands::visual_test_pdf,
+            commands::visual_test_pdf_info,
             commands::visual_test_write_external,
             commands::visual_test_remove,
             commands::visual_test_finish,

@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- An exported PDF carries its document's details: its Title is the frontmatter `title:`, else the first `#` heading as plain text, else the file name without `.md` (it was always "MDView"), the Author is left blank, and the Print panel's "Save as PDF" suggests the Markdown file's name instead of `MDView.pdf`.
 - Syntax-highlighted code blocks are readable in dark mode: plain code and every highlight colour were dark on the dark block, and now use GitHub's dark colours, in every theme colour. Light mode and PDF export look as before.
 - Inline code is readable in a PDF exported from dark mode: it printed dark text on a dark background.
 
