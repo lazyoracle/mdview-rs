@@ -4,6 +4,7 @@
 
 ### Added
 
+- Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
 - Hovering a link (or tabbing to it) shows where it goes in the status bar: the address of a web link, the `#section` of an in-page link, or the full path of a link to another file.
 
 ## v0.5.0 - 2026-12-19
