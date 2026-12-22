@@ -1,6 +1,6 @@
 [package]
 name = "mdview-rs"
-version = "0.5.0"
+version = "0.6.0"
 description = "macOS Markdown viewer (Rust + Tauri fork of mdviewer)"
 license = "MIT"
 repository = "https://github.com/lazyoracle/mdview-rs"
