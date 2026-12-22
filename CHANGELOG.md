@@ -4,6 +4,7 @@
 
 ### Added
 
+- A safe subset of raw HTML in documents: `<!-- comments -->` are no longer shown, and `<details>`, `<kbd>`, `<sub>`, `<sup>`, `<mark>`, `<br>`, links, `<img>` and `<picture>` (relative paths work as in Markdown), tables, lists and the other common text tags render instead of appearing as literal text. Scripts, styles, frames, forms, SVG, event handlers and `javascript:` links are never rendered.
 - Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
 - Hovering a link (or tabbing to it) shows where it goes in the status bar: the address of a web link, the `#section` of an in-page link, or the full path of a link to another file.
 

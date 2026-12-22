@@ -841,6 +841,251 @@ async function checkPrintDiagrams() {
   await setTheme('light');
 }
 
+// Raw HTML (safeHtml.js): only a safe subset reaches the page, it looks like the rest of
+// the document, and its links and images behave like Markdown's. Mermaid's own SVGs are
+// left out of the scans: they carry a <style> of their own.
+const FORBIDDEN_ELEMENTS = 'script, iframe, frame, frameset, style, object, embed, applet, form, link, meta, base, textarea, select, button, video, audio';
+const URL_ATTRIBUTES = ['href', 'src', 'srcset', 'action', 'formaction', 'data', 'srcdoc', 'xlink:href'];
+
+function rawHtmlProblems(article) {
+  const problems = [];
+  for (const element of article.querySelectorAll('*')) {
+    if (element.closest('.mermaid-block')) continue;
+    const tag = element.tagName.toLowerCase();
+    if (element.matches(FORBIDDEN_ELEMENTS)) problems.push(`<${tag}>`);
+    for (const { name, value } of element.attributes) {
+      if (/^on/i.test(name) || name === 'srcdoc' || name === 'formaction') problems.push(`<${tag} ${name}>`);
+      const dangerous = /^[\s\u0000-\u001f]*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))/i;
+      if (URL_ATTRIBUTES.includes(name) && dangerous.test(value.replace(/[\t\n\r]/g, ''))) problems.push(`<${tag} ${name}="${value.slice(0, 30)}">`);
+    }
+  }
+  return problems;
+}
+
+// Everything after a heading, up to the next heading of its level (or the end).
+function sectionAfter(heading) {
+  const nodes = [];
+  for (let node = heading.nextElementSibling; node && node.tagName !== heading.tagName; node = node.nextElementSibling) nodes.push(node);
+  return nodes;
+}
+
+const statusText = () => document.querySelector('.statusbar span').textContent;
+const hover = (element) => element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+const unhover = (element) => element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+// A heading near the end of a document cannot be scrolled to the top: reaching the end counts.
+const reached = (id, heading) =>
+  atHeading(id, heading) || (body(id).scrollTop > 100 && body(id).scrollTop >= body(id).scrollHeight - body(id).clientHeight - 2);
+const imageLoaded = (image) => image && image.complete && image.naturalWidth > 0;
+
+async function checkRawHtml(outputDir) {
+  // 1. The fixture's own section.
+  const fixture = () => ['left', 'right'].find((id) => pane(id) && showing(id, 'visual-test.md'));
+  if (!fixture()) {
+    const tab = Array.from(document.querySelectorAll('.tab')).find((element) => element.textContent.trim() === 'visual-test.md');
+    if (tab) tab.click();
+    else emitForTest('files:open', [`${outputDir}/../../docs/examples/visual-test.md`]);
+    await waitFor('the visual test document', fixture);
+  }
+  const id = fixture();
+  const article = pane(id).querySelector('.markdown-preview');
+  const section = sectionAfter(article.querySelector('#raw-html'));
+  const sectionText = section.map((node) => node.textContent).join('\n');
+  const sectionHtml = section.map((node) => node.outerHTML).join('\n');
+
+  const problems = rawHtmlProblems(article);
+  if (problems.length) throw new Error(`raw HTML: the page has ${problems.join(', ')}`);
+  if (/hidden note|block comment|<!--/.test(sectionText + sectionHtml)) throw new Error('raw HTML: an HTML comment is visible');
+  if (!section.some((node) => node.querySelector?.('kbd') && node.textContent.includes('Ctrl'))) throw new Error('raw HTML: no <kbd>');
+  if (parseFloat(getComputedStyle(article.querySelector('kbd')).borderBottomWidth) < 2) throw new Error('raw HTML: <kbd> is not drawn as a key');
+
+  const closed = article.querySelector('details.html-details:not([open])');
+  if (!closed || !closed.querySelector('strong') || closed.querySelectorAll('li').length !== 2 || !closed.querySelector('pre')) {
+    throw new Error('raw HTML: the closed <details> does not hold rendered Markdown');
+  }
+  const summaryHeight = closed.querySelector('summary').offsetHeight;
+  if (closed.offsetHeight > summaryHeight + 6) throw new Error('raw HTML: the closed <details> is not folded');
+  closed.querySelector('summary').click();
+  await waitFor('the <details> to open', () => closed.open && closed.offsetHeight > summaryHeight + 30);
+  closed.querySelector('summary').click();
+  await waitFor('the <details> to close again', () => !closed.open && closed.offsetHeight <= summaryHeight + 6);
+  if (!article.querySelector('details.html-details[open]')) throw new Error('raw HTML: <details open> is not open');
+
+  const centred = article.querySelector('img[alt="Centred screenshot"]');
+  await waitFor('the centred image to load', () => imageLoaded(centred));
+  if (!centred.src.startsWith('mdasset://')) throw new Error(`raw HTML: the image did not go through mdasset: ${centred.src}`);
+  const paragraph = centred.closest('p[align="center"]');
+  if (!paragraph || !/center/.test(getComputedStyle(paragraph).textAlign)) throw new Error('raw HTML: the paragraph is not centred');
+  const imageBox = centred.getBoundingClientRect();
+  const paragraphBox = paragraph.getBoundingClientRect();
+  if (Math.abs(imageBox.x + imageBox.width / 2 - (paragraphBox.x + paragraphBox.width / 2)) > 3) throw new Error('raw HTML: the image is not centred');
+  const picture = article.querySelector('picture img');
+  await waitFor('the picture to load', () => imageLoaded(picture));
+  if (!article.querySelector('picture source')?.getAttribute('srcset').startsWith('mdasset://')) throw new Error('raw HTML: <source srcset> was not resolved');
+
+  const rawTable = article.querySelector('#raw-html ~ .markdown-table-wrapper');
+  if (!rawTable || rawTable.scrollWidth > rawTable.clientWidth + 1) throw new Error('raw HTML: the raw table is not wrapped like a Markdown table');
+  if (!/right/.test(getComputedStyle(rawTable.querySelector('td[align="right"]')).textAlign)) throw new Error('raw HTML: a cell is not right-aligned');
+
+  await scrollTo(id, 0);
+  click(link(id, 'a link to this section'));
+  await waitFor('the raw #link to reach its heading', () => reached(id, 'raw-html'));
+
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    pane(id).querySelector('#raw-html').scrollIntoView({ block: 'start' });
+    await sleep(500);
+    await invoke('visual_test_capture', { name: `raw-html-${theme}.png` });
+    body(id).scrollBy(0, 520);
+    await sleep(300);
+    await invoke('visual_test_capture', { name: `raw-html-${theme}-2.png` });
+  }
+  await setTheme('light');
+
+  // 2. Links and images written in HTML behave like Markdown's.
+  const filler = Array.from({ length: 60 }, (_, i) => `Filler line ${i}.`).join('\n\n');
+  const linksDocument = (extra) =>
+    [
+      '# Raw links',
+      '',
+      '<a href="raw-links-target.md#part">raw file</a> [md file](raw-links-target.md#part)',
+      '<a href="https://example.com/raw?x=1&amp;y=2">raw web</a> [md web](https://example.com/raw?x=1&y=2)',
+      '<a href="#raw-links-end">raw jump</a> [md jump](#raw-links-end) <a href="mailto:me@example.com">raw mail</a> <a href="#raw-anchor">raw anchor</a>',
+      '',
+      '<p align="center"><img src="../../docs/screenshot.png" alt="Raw relative image" width="80"></p>',
+      '',
+      '![md image](../../docs/screenshot.png)',
+      '',
+      filler,
+      '',
+      '<a name="raw-anchor"></a>The anchor.',
+      '',
+      filler,
+      '',
+      '## Raw links end',
+      extra,
+      ''
+    ].join('\n');
+  await api.writeFile(`${outputDir}/raw-links.md`, linksDocument(''));
+  await api.writeFile(`${outputDir}/raw-links-target.md`, `# Raw target\n\n${filler}\n\n## Part\n\n${filler}\n`);
+  emitForTest('files:open', [`${outputDir}/raw-links.md`]);
+  await waitFor('raw-links.md to open', () => ['left', 'right'].some((paneId) => pane(paneId) && showing(paneId, 'raw-links.md')));
+  const links = ['left', 'right'].find((paneId) => pane(paneId) && showing(paneId, 'raw-links.md'));
+  await sleep(300);
+  const before = statusText();
+  for (const [raw, markdown] of [['raw file', 'md file'], ['raw web', 'md web'], ['raw jump', 'md jump']]) {
+    const [rawLink, markdownLink] = [link(links, raw), link(links, markdown)];
+    if (!rawLink || !markdownLink) throw new Error(`raw HTML: no "${raw}" or "${markdown}" link`);
+    hover(rawLink);
+    await waitFor(`the address of "${raw}"`, () => statusText() !== before);
+    const rawAddress = statusText();
+    unhover(rawLink);
+    await waitFor('the status to return', () => statusText() === before);
+    hover(markdownLink);
+    await waitFor(`the address of "${markdown}"`, () => statusText() !== before);
+    if (statusText() !== rawAddress) throw new Error(`raw HTML: "${raw}" shows ${rawAddress}, "${markdown}" shows ${statusText()}`);
+    unhover(markdownLink);
+    await waitFor('the status to return', () => statusText() === before);
+  }
+  hover(link(links, 'raw mail'));
+  await waitFor('the address of the mail link', () => statusText() === 'mailto:me@example.com');
+  unhover(link(links, 'raw mail'));
+
+  const rawImage = pane(links).querySelector('img[alt="Raw relative image"]');
+  const markdownImage = pane(links).querySelector('img[alt="md image"]');
+  await waitFor('the relative images to load', () => imageLoaded(rawImage) && imageLoaded(markdownImage));
+  if (rawImage.src !== markdownImage.src || !rawImage.src.startsWith('mdasset://')) throw new Error(`raw HTML: ${rawImage.src} is not ${markdownImage.src}`);
+  // The asset version changes with the file, so Refresh shows the current image.
+  const version = new URL(rawImage.src).searchParams.get('v');
+  await sleep(300);
+  await invoke('visual_test_write_external', { name: 'raw-links.md', content: linksDocument('Changed.') });
+  await waitFor('the document to reload', () => pane(links).querySelector('.markdown-preview')?.textContent.includes('Changed.'));
+  const reloaded = pane(links).querySelector('img[alt="Raw relative image"]');
+  await waitFor('the reloaded image', () => imageLoaded(reloaded));
+  if (new URL(reloaded.src).searchParams.get('v') === version) throw new Error('raw HTML: the image was not re-requested after a reload');
+
+  // <a name> anchors, and in-page links, jump within the pane.
+  await scrollTo(links, 0);
+  click(link(links, 'raw anchor'));
+  await waitFor('the raw anchor to scroll into view', () => {
+    const anchor = pane(links).querySelector('#user-content-raw-anchor');
+    return anchor && body(links).scrollTop > 100 && anchor.getBoundingClientRect().top - body(links).getBoundingClientRect().top < 40;
+  });
+  await scrollTo(links, 0);
+  click(link(links, 'raw jump'));
+  await waitFor('the raw #link to reach its heading', () => reached(links, 'raw-links-end'));
+  await scrollTo(links, 0);
+
+  // A relative link to another document replaces the tab like a Markdown link does.
+  const tabCount = tabNames(links).length;
+  click(link(links, 'raw file'));
+  await waitFor('the raw link to open raw-links-target.md at its section', () => showing(links, 'raw-links-target.md') && atHeading(links, 'part'));
+  if (tabNames(links).length !== tabCount) throw new Error(`raw HTML: a link opened a new tab: ${tabNames(links)}`);
+  press('[');
+  await waitFor('back to raw-links.md', () => showing(links, 'raw-links.md'));
+
+  // 3. A hostile document: none of it may run, and none of it may reach the page.
+  const payloads = [
+    `<img src=x onerror="window.__pwned='img'">`,
+    `<img src="x" onerror='window.__pwned="img2"'>`,
+    '<img src=x onerror=`window.__pwned="img3"`>',
+    `<img/src/onerror="window.__pwned='img4'">`,
+    `<svg onload="window.__pwned='svg'"><script>window.__pwned='svg-script'</script></svg>`,
+    `<script>window.__pwned='script'</script>`,
+    `<scr<script>ipt>window.__pwned='split'</scr</script>ipt>`,
+    `<a href="javascript:window.__pwned='a'">js link</a>`,
+    `<a href="  JaVa&#x09;Script:window.__pwned='a2'">obfuscated link</a>`,
+    `<a href="&#106;avascript:window.__pwned='a3'">entity link</a>`,
+    `<a href="data:text/html,<script>window.__pwned='data'</script>">data link</a>`,
+    `<a href="x" onclick="window.__pwned='onclick'" onmouseover="window.__pwned='hover'">handlers</a>`,
+    `<iframe srcdoc="<script>parent.__pwned='srcdoc'</script>"></iframe>`,
+    `<iframe src="javascript:window.__pwned='iframe'"></iframe>`,
+    `<object data="javascript:window.__pwned='object'"></object>`,
+    `<embed src="javascript:window.__pwned='embed'">`,
+    `<form action="javascript:window.__pwned='form'"><button formaction="javascript:window.__pwned='formaction'">go</button></form>`,
+    `<style>@import url("https://example.invalid/x.css"); body { display: none }</style>`,
+    '<link rel=stylesheet href="https://example.invalid/x.css">',
+    `<meta http-equiv=refresh content="0;url=javascript:window.__pwned='meta'">`,
+    '<base href="https://example.invalid/">',
+    `<details open ontoggle="window.__pwned='toggle'"><summary>hostile details</summary>x</details>`,
+    `<math><mtext><img src=x onerror="window.__pwned='math'"></mtext></math>`,
+    `<input autofocus onfocus="window.__pwned='focus'">`,
+    `<video><source onerror="window.__pwned='video'" src=x></video>`,
+    `<div class="callout" id="app" style="position:fixed;inset:0;background:red" onclick="window.__pwned='div'">overlay</div>`,
+    `<!-- <script>window.__pwned='comment'</script> -->`,
+    `> [!NOTE] Title <img src=x onerror="window.__pwned='title'">\n> body <b onclick="window.__pwned='quote'">bold</b>`,
+    `| <img src=x onerror="window.__pwned='cell'"> | b |\n| - | - |\n| <a href="javascript:window.__pwned='cell2'">c</a> | d |`,
+    `## Heading <img src=x onerror="window.__pwned='heading'">`
+  ];
+  await api.writeFile(`${outputDir}/raw-hostile.md`, `# Hostile\n\n${payloads.join('\n\n')}\n\nEnd of the hostile document.\n`);
+  delete window.__pwned;
+  const headCount = document.head.children.length;
+  const styleCount = document.querySelectorAll('style').length;
+  emitForTest('files:open', [`${outputDir}/raw-hostile.md`]);
+  await waitFor('raw-hostile.md to open', () => ['left', 'right'].some((paneId) => pane(paneId) && showing(paneId, 'raw-hostile.md')));
+  const hostile = ['left', 'right'].find((paneId) => pane(paneId) && showing(paneId, 'raw-hostile.md'));
+  await waitFor('the hostile document to render', () => pane(hostile).querySelector('.markdown-preview')?.textContent.includes('End of the hostile document.'));
+  const hostileArticle = pane(hostile).querySelector('.markdown-preview');
+  await sleep(1200);
+  await invoke('visual_test_capture', { name: 'raw-hostile.png' });
+  if (window.__pwned !== undefined) throw new Error(`raw HTML: a payload ran (${window.__pwned})`);
+  const found = rawHtmlProblems(hostileArticle);
+  if (found.length) throw new Error(`raw HTML: the hostile document left ${found.join(', ')}`);
+  if (!hostileArticle.textContent.includes('End of the hostile document.')) throw new Error('raw HTML: the hostile document was cut short');
+  if (hostileArticle.querySelector('input, svg:not(.callout-icon):not(.callout-fold), math, [style]')) throw new Error('raw HTML: input, svg, math or a style attribute got through');
+  if (hostileArticle.querySelectorAll('.callout').length !== 1) throw new Error('raw HTML: a document borrowed the callout class');
+  if (document.querySelectorAll('#app').length > 1 || document.querySelector('[onclick], [onmouseover], [onerror], [onload]')) throw new Error('raw HTML: the app was clobbered');
+  if (document.head.children.length !== headCount || document.querySelectorAll('style').length !== styleCount) throw new Error('raw HTML: the document added to the page head');
+  if (hostileArticle.getBoundingClientRect().height < 200) throw new Error('raw HTML: the hostile document hid the page');
+  for (const anchor of hostileArticle.querySelectorAll('a')) {
+    if (/^(javascript|vbscript|data):/i.test(anchor.getAttribute('href') ?? '')) throw new Error(`raw HTML: a link to ${anchor.getAttribute('href')}`);
+  }
+  await sleep(300);
+  if (window.__pwned !== undefined) throw new Error(`raw HTML: a payload ran late (${window.__pwned})`);
+  const close = () => pane(hostile).querySelector('.tab.is-active svg').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  close();
+  await waitFor('the hostile tab to close', () => !tabNames(hostile).includes('raw-hostile.md'));
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -867,6 +1112,7 @@ export async function runVisualTestIfRequested() {
     await checkPanelControls();
     await checkLinkPreview(outputDir);
     await checkPdfMetadata(outputDir);
+    await checkRawHtml(outputDir);
     await invoke('visual_test_finish', { ok: true, message: null });
   } catch (error) {
     await invoke('visual_test_finish', { ok: false, message: `Visual test failed: ${error?.message ?? error}` });

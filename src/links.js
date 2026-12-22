@@ -49,6 +49,10 @@ export function linkLabel(href) {
   return fragment ? `${path}#${fragment}` : path;
 }
 
+// Ids written in a document's own HTML (id="x", <a name="x">) get this prefix, so
+// a document cannot take over an id the app uses itself.
+export const ANCHOR_PREFIX = 'user-content-';
+
 export function slugify(value) {
   const slug = value
     .trim()

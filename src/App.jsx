@@ -53,6 +53,7 @@ import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';
 import { pdfExportOptions, printOptions } from './documentTitle.js';
 import { renderFrontmatter } from './frontmatter.js';
+import { safeHtml, stripHtmlComments } from './safeHtml.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
@@ -140,9 +141,21 @@ function localPathFromFileUrl(value) {
   return decodeURIComponent(fileUrl.pathname);
 }
 
+// Local images go through the uncached mdasset:// protocol; the asset version
+// changes on every refresh so the webview always re-requests them. Used for
+// Markdown images and for <img> and <picture> written in HTML.
+function imageSource(src, env) {
+  const resolvedSrc = resolveLocalReference(src, env.baseDirectory);
+  if (resolvedSrc && /^file:\/\//i.test(resolvedSrc)) {
+    return assetUrl(localPathFromFileUrl(resolvedSrc), env.assetVersion);
+  }
+  return resolvedSrc;
+}
+
 function createMarkdownRenderer() {
   const md = new MarkdownIt({
-    html: false,
+    // Raw HTML is on, but only a safe subset gets through (safeHtml.js, last in the chain).
+    html: true,
     linkify: true,
     typographer: true,
     highlight(code, language) {
@@ -197,7 +210,7 @@ function createMarkdownRenderer() {
   md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const inline = tokens[idx + 1];
-    const text = inline?.content ?? '';
+    const text = stripHtmlComments(inline?.content ?? '');
     const baseSlug = slugify(text);
     const count = env.headingCounts.get(baseSlug) ?? 0;
     env.headingCounts.set(baseSlug, count + 1);
@@ -210,15 +223,7 @@ function createMarkdownRenderer() {
   const defaultImage = md.renderer.rules.image || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
-    const src = token.attrGet('src');
-    const resolvedSrc = resolveLocalReference(src, env.baseDirectory);
-    if (resolvedSrc && /^file:\/\//i.test(resolvedSrc)) {
-      // Local images go through the uncached mdasset:// protocol; the asset
-      // version changes on every refresh so the webview always re-requests them.
-      token.attrSet('src', assetUrl(localPathFromFileUrl(resolvedSrc), env.assetVersion));
-    } else {
-      token.attrSet('src', resolvedSrc);
-    }
+    token.attrSet('src', imageSource(token.attrGet('src'), env));
     return defaultImage(tokens, idx, options, env, self);
   };
 
@@ -231,7 +236,11 @@ function createMarkdownRenderer() {
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
 
-  return md;
+  // Last, so it sees what every other rule and plugin produced.
+  return md.use(safeHtml, {
+    resolveLink: (href, env) => resolveLocalReference(href, env.baseDirectory),
+    resolveImage: imageSource
+  });
 }
 
 const markdown = createMarkdownRenderer();
