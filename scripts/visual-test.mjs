@@ -35,5 +35,5 @@ await mkdir(outputDir, { recursive: true });
 
 const exitCode = await run(binary, [fixture], { ...process.env, MDVIEWER_VISUAL_TEST_DIR: outputDir });
 if (exitCode !== 0) process.exit(exitCode);
-await Promise.all(['light.png', 'dark.png', 'print-a4.pdf'].map((name) => stat(path.join(outputDir, name))));
+await Promise.all(['light.png', 'dark.png', 'print-a4.pdf', 'print-a4-dark.pdf'].map((name) => stat(path.join(outputDir, name))));
 console.log(`Visual test artifacts: ${path.relative(root, outputDir)}`);

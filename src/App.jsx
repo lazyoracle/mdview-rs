@@ -48,7 +48,6 @@ import {
   ZoomOut
 } from 'lucide-react';
 import 'katex/dist/katex.min.css';
-import 'highlight.js/styles/github.css';
 import './styles.css';
 import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';

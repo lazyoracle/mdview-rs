@@ -7,6 +7,11 @@
 - Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
 - Hovering a link (or tabbing to it) shows where it goes in the status bar: the address of a web link, the `#section` of an in-page link, or the full path of a link to another file.
 
+### Fixed
+
+- Syntax-highlighted code blocks are readable in dark mode: plain code and every highlight colour were dark on the dark block, and now use GitHub's dark colours, in every theme colour. Light mode and PDF export look as before.
+- Inline code is readable in a PDF exported from dark mode: it printed dark text on a dark background.
+
 ## v0.5.0 - 2026-12-19
 
 ### Added

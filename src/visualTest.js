@@ -673,6 +673,66 @@ async function checkLinkPreview(outputDir) {
   await waitFor('the status to clear once the document is replaced', () => showing(id, 'link-target.md') && !message().startsWith('/'));
 }
 
+// Syntax-highlighted code must be readable in every theme and colour: each piece of
+// text in a code block against the block's own background. Colours are read back by
+// painting them on a canvas, because computed styles may come back as oklch().
+async function checkCodeContrast() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const rgba = (value) => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = '#000';
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  };
+  const luminance = ([r, g, b]) => {
+    const [lr, lg, lb] = [r, g, b].map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+  };
+  const contrast = (first, second) => {
+    const [high, low] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+    return (high + 0.05) / (low + 0.05);
+  };
+  // The preview is re-rendered when the theme changes, so the blocks are looked up each time.
+  const blocksNow = () => Array.from(document.querySelectorAll('.markdown-preview pre.hljs'));
+  if (!blocksNow().some((block) => block.querySelector('code .hljs-keyword'))) throw new Error('code colours: no highlighted code block');
+
+  // The light theme keeps GitHub's colours, some of which are a little under 4.5:1.
+  const minimum = { light: 3, dark: 4.5 };
+  const problems = [];
+  let measured = 0;
+  for (const theme of ['light', 'dark']) {
+    for (const id of ['green', 'purple', 'graphite']) {
+      await chooseAccent(id);
+      await setTheme(theme);
+      for (const block of blocksNow()) {
+        const background = rgba(getComputedStyle(block).backgroundColor);
+        if (background[3] !== 255) throw new Error(`code colours: the ${theme} ${id} block background is not opaque`);
+        for (const element of block.querySelectorAll('code, code span[class^="hljs-"]')) {
+          if (!element.textContent.trim()) continue;
+          const colour = rgba(getComputedStyle(element).color);
+          const ratio = contrast(colour, background);
+          measured += 1;
+          if (ratio < minimum[theme]) {
+            problems.push(`${theme} ${id}: "${element.textContent.trim().slice(0, 20)}" (${element.className || 'code'}) is ${ratio.toFixed(2)}, rgb(${colour.slice(0, 3)}) on rgb(${background.slice(0, 3)})`);
+          }
+        }
+      }
+      document.querySelector('.markdown-preview #code-block').scrollIntoView({ block: 'start' });
+      await sleep(300);
+      await invoke('visual_test_capture', { name: `code-${theme}-${id}.png` });
+    }
+  }
+  await setTheme('light');
+  await chooseAccent('green');
+  document.querySelector('.document-body').scrollTo(0, 0);
+  if (measured < 40) throw new Error(`code colours: only ${measured} pieces of text were measured`);
+  if (problems.length) throw new Error(`code colours: ${problems.length} unreadable: ${problems.slice(0, 6).join('; ')}`);
+}
+
 export async function runVisualTestIfRequested() {
   const outputDir = await invoke('visual_test_config');
   if (!outputDir) return;
@@ -682,10 +742,13 @@ export async function runVisualTestIfRequested() {
     await invoke('visual_test_capture', { name: 'light.png' });
     await setTheme('dark');
     await invoke('visual_test_capture', { name: 'dark.png' });
+    // Exported from dark mode, the PDF is still printed on white paper.
+    await invoke('visual_test_pdf', { name: 'print-a4-dark.pdf' });
     await setTheme('light');
     await invoke('visual_test_pdf', { name: 'print-a4.pdf' });
     await checkTablesWrap();
     await checkCallouts();
+    await checkCodeContrast();
     await checkDiagramsSurviveRerender();
     await checkAccents();
     await runSmokeTest(outputDir);

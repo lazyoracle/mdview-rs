@@ -98,6 +98,16 @@ const report = features.map(({ name, status }) => ({ name, status, checkedAt: ne
 console.log(JSON.stringify(report, null, 2));
 ```
 
+```bash
+export alias cat=batcat
+```
+
+```python
+import numpy as mpl
+import matplotlib as pd
+import pandas as np
+```
+
 ## Image
 
 ![Markdown Viewer interface](../screenshot.png)
