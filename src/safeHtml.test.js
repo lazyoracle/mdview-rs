@@ -67,7 +67,8 @@ test('drops the content of script-like and embedding elements', () => {
   for (const tag of ['script', 'style', 'iframe', 'object', 'noscript', 'template', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'select', 'svg', 'math', 'applet', 'video', 'audio', 'canvas']) {
     assertSafe(`before<${tag}>inner <b>x</b> text</${tag}>after`, 'beforeafter');
   }
-  assertSafe('a<plaintext>everything after is raw <b>x</b>', 'a');
+  // <plaintext> has no end tag in HTML; with none here it is shown as text (see the next test).
+  assertSafe('a<plaintext>text <b>x</b>', 'a&lt;plaintext&gt;text <b>x</b>');
   assertSafe('a<embed src="x.swf">b', 'ab');
   assertSafe('<script src=x></script>y', 'y');
   assertSafe('<SCRIPT>alert(1)</SCRIPT>y', 'y');
@@ -75,9 +76,12 @@ test('drops the content of script-like and embedding elements', () => {
   assertSafe('<style>@import url(//evil/x.css);</style>y', 'y');
 });
 
-test('an unclosed dropping element swallows the rest of its input but nothing else', () => {
-  assertSafe('<script>alert(1)<b>x</b>', '');
-  assertSafe('a<iframe src=x>b', 'a');
+test('an unclosed dropping element is shown as text and swallows nothing', () => {
+  // With no end tag anywhere, the tag is a typo or an example: it never becomes an element.
+  assertSafe('<script>alert(1)<b>x</b>', '&lt;script&gt;alert(1)<b>x</b>');
+  assertSafe('a<iframe src=x>b', 'a&lt;iframe src=x&gt;b');
+  // With an end tag later, what lies between is still dropped.
+  assertSafe('a<iframe src=x>b</iframe>c', 'ac');
 });
 
 test('balances tags: stray end tags are dropped, open tags closed in order', () => {

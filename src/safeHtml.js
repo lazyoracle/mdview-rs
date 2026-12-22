@@ -86,6 +86,35 @@ const DROP_CONTENT = new Set([
   'plaintext', 'noembed', 'noframes', 'select', 'svg', 'math', 'video', 'audio', 'canvas'
 ]);
 
+// A tag from DROP_CONTENT with no closing tag anywhere later in the document is
+// a typo or an example, not an element whose content should go: it is shown as
+// text, like GitHub shows these tags, and nothing after it is skipped. Whether a
+// closing tag exists is worked out before filtering from the raw text of all the
+// document's HTML. Matching is by nesting (an opener pairs with the nearest
+// closer after it), comments do not count, and where this guesses wrong the
+// content is dropped as it always was: it is a readability aid, not a defence.
+const DROP_TAG = new RegExp(`<(/?)(${[...DROP_CONTENT].join('|')})(?=[\\s/>])`, 'gi');
+const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+
+// The positions (in `text`) of the openers that nothing closes.
+function unclosedOpeners(text) {
+  const open = new Map();
+  DROP_TAG.lastIndex = 0;
+  for (let found = DROP_TAG.exec(text); found; found = DROP_TAG.exec(text)) {
+    const name = found[2].toLowerCase();
+    if (found[1] === '/') {
+      open.get(name)?.pop();
+    } else {
+      if (!open.has(name)) open.set(name, []);
+      open.get(name).push(found.index);
+    }
+  }
+  return new Set([...open.values()].flat());
+}
+
+// Comments blanked out, with the same length so positions still line up.
+const withoutComments = (text) => text.replace(COMMENT, (comment) => ' '.repeat(comment.length));
+
 // A tag that is closed implicitly when one of these starts: <li>a<li>b.
 const CLOSES = {
   li: ['li'],
@@ -307,10 +336,13 @@ class HtmlFilter {
     this.base = 0; // inside one inline token: the stack height where it started
     this.spanBudget = MAX_SPAN_TOTAL; // what is left of MAX_SPAN_TOTAL
     this.skip = null; // { tag, count, depth } while the content of a dropped element is being skipped
+    this.unclosed = null; // positions of dropped-content openers that nothing closes (see unclosedOpeners)
+    this.starts = null; // where each document fragment starts in the text those positions refer to
   }
 
-  // Filters one fragment of HTML.
-  scan(source) {
+  // Filters one fragment of HTML. `base` is where the fragment starts in the
+  // text `unclosed` refers to.
+  scan(source, base = 0) {
     const text = source.replace(/\u0000/g, '\uFFFD');
     let html = '';
     let i = 0;
@@ -353,7 +385,7 @@ class HtmlFilter {
           html += this.text(text.slice(lt));
           break;
         }
-        html += this.open(tag.name, tag.attributes);
+        html += this.open(tag.name, tag.attributes, text.slice(lt, tag.end), base + lt);
         i = tag.end;
       } else {
         html += this.text('<');
@@ -367,14 +399,17 @@ class HtmlFilter {
     return this.skip ? '' : escapeText(text);
   }
 
-  open(name, attributes) {
+  open(name, attributes, raw = '', at = -1) {
     if (this.skip) {
       if (name === this.skip.tag) this.skip.count += 1;
       return '';
     }
     const spec = Object.hasOwn(ALLOWED_TAGS, name) ? ALLOWED_TAGS[name] : null;
     if (!spec) {
-      if (DROP_CONTENT.has(name)) this.skip = { tag: name, count: 1, depth: this.depth };
+      if (DROP_CONTENT.has(name)) {
+        if (this.unclosed?.has(at)) return escapeText(raw);
+        this.skip = { tag: name, count: 1, depth: this.depth };
+      }
       return '';
     }
     let html = '';
@@ -520,6 +555,7 @@ export function createHtmlFilter(options) {
 // One-shot: a single fragment, its open tags closed at the end.
 export function filterHtml(source, options) {
   const filter = new HtmlFilter(options);
+  filter.unclosed = unclosedOpeners(withoutComments(source));
   return filter.scan(source) + filter.finish();
 }
 
@@ -570,7 +606,7 @@ function walk(tokens, filter, inline) {
       if (html) token.children.push(htmlToken('html_inline', html));
       out.push(token);
     } else if (fromDocument(token)) {
-      const html = filter.scan(token.content);
+      const html = filter.scan(token.content, filter.starts?.get(token) ?? 0);
       if (html.trim()) {
         token.content = html;
         token.meta.filtered = true;
@@ -590,6 +626,22 @@ function walk(tokens, filter, inline) {
 // Filters the raw HTML in a token stream, and closes what it left open.
 export function filterTokens(tokens, options) {
   const filter = new HtmlFilter(options);
+  // All the document's HTML in reading order, to see which openers are never closed.
+  const starts = new Map();
+  let all = '';
+  const collect = (list) => {
+    for (const token of list) {
+      if (token.type === 'inline' && token.children) {
+        collect(token.children);
+      } else if (fromDocument(token)) {
+        starts.set(token, all.length);
+        all += `${withoutComments(token.content)}\n`;
+      }
+    }
+  };
+  collect(tokens);
+  filter.starts = starts;
+  filter.unclosed = unclosedOpeners(all);
   const out = walk(tokens, filter, false);
   const rest = filter.finish();
   if (rest) out.push(htmlToken('html_block', rest));
