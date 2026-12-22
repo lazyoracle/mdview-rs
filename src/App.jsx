@@ -52,9 +52,12 @@ import './styles.css';
 import { api, assetUrl } from './api.js';
 import { callouts } from './callouts.js';
 import { pdfExportOptions, printOptions } from './documentTitle.js';
+import { emoji } from './emoji.js';
+import { footnotes } from './footnotes.js';
 import { renderFrontmatter } from './frontmatter.js';
 import { clampSplitRatio, ratioFromPointer, savedNumber } from './layout.js';
 import { headingIds, linkLabel, parseFileUrl, resolveLocalReference, slugify } from './links.js';
+import { taskLists } from './taskLists.js';
 import { usePaneNavigation } from './usePaneNavigation.js';
 import { TICK_MS, edgeScroll, insertionSlot, moveItem, scrollDistance, slotChangesOrder } from './tabOrder.js';
 import { ACCENTS, accentSwatch, applyAccent } from './accents.js';
@@ -159,7 +162,7 @@ function createMarkdownRenderer() {
         return '';
       }
     }
-  }).use(callouts).use(tex, {
+  }).use(callouts).use(taskLists).use(footnotes).use(emoji).use(tex, {
     delimiters: 'all',
     mathFence: true,
     render(content, displayMode) {
@@ -857,6 +860,11 @@ function App() {
   }, [updateDocument]);
 
   const handlePreviewClick = useCallback((event, paneId) => {
+    // Task list checkboxes are read-only; a click that gets past `disabled` must not toggle one.
+    if (event.target.closest('input.task-checkbox')) {
+      event.preventDefault();
+      return;
+    }
     const anchor = event.target.closest('a');
     if (!anchor) return;
     const href = anchor.getAttribute('href');

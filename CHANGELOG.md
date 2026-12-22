@@ -4,6 +4,7 @@
 
 ### Added
 
+- Task lists (`- [ ]` and `- [x]`) are shown as read-only checkboxes, footnotes (`[^1]` and `[^1]: text`) as superscript links with a Footnotes section at the end and ↩ links back (each jump is a step in the pane's back/forward history), and emoji shortcodes such as `:tada:` as emoji, but not inside code.
 - Tabs can be dragged along their tab bar to rearrange them, with a marker showing where the tab will land. When there are more tabs than fit, the bar scrolls as you hold the tab near either end.
 - Hovering a link (or tabbing to it) shows where it goes in the status bar: the address of a web link, the `#section` of an in-page link, or the full path of a link to another file.
 

@@ -6,6 +6,9 @@ MDView has two halves: a **web renderer** (`src/`) running in WKWebView and a **
 src/
   App.jsx        mdviewer UI: tabs, panes, outline, editor, markdown-it/KaTeX/Mermaid rendering
   api.js         window.mdviewer-compatible bridge → Tauri commands/events
+  taskLists.js   - [ ] / - [x] → read-only checkboxes (markdown-it plugin)
+  footnotes.js   [^1] footnotes: markdown-it-footnote for parsing, our own markup and ids
+  emoji.js       :tada: shortcodes (markdown-it-emoji, full table, no text emoticons)
   callouts.js    > [!NOTE] block quotes → callouts (markdown-it plugin); callout-icons.js has their SVGs
   frontmatter.js YAML frontmatter → table, before markdown-it runs
   accents.js     theme colour presets (styles.css takes its hue from them)
@@ -40,6 +43,7 @@ Commands that show dialogs or wait on AppKit callbacks are `async`: blocking dia
 - **The visual test has its own webview storage** (`profile_identifier`, macOS 14+), so its saved layout (localStorage) can't mix with `npm run dev`'s.
 - **Tab-drag edge scrolling** moves by elapsed time (`scrollDistance` in `tabOrder.js`), not by counting timer ticks: WebKit throttles timers in a covered window to about one a second, which made a tick-counted scroll crawl. A long pause is capped so it never becomes a jump.
 - **Code block colours** are the `--hl-*` variables in `styles.css` (light and dark sets, light again in `@media print`), not a highlight.js stylesheet: the stock `github.css` is light-only and left dark text on the dark block. The light set is github.css's own colours, kept as they were, so a few are under 4.5:1 (`highlight.test.js` holds light to 3:1 and dark to 4.5:1).
+- **Task lists, footnotes and emoji.** The task-list plugin is our own (the ISC `markdown-it-task-lists` has not been updated since 2022, and it is about 70 lines). Its checkbox tokens are app-generated token types with their own render rules, not `html_inline`, so they do not depend on how raw HTML is handled. The checkboxes are drawn by `styles.css` (`appearance: none`): the system's disabled checkbox is too faint, and the check needs a colour that suits each theme and the print stylesheet. Footnotes use `markdown-it-footnote` for parsing (nested blocks, labels, repeat references) and replace its markup in `footnotes.js`: ids are `fn:<n>` and `fnref:<n>[:<k>]`, numbered by first reference. `slugify` removes colons, so they can never equal a heading id. The ids are the same in both panes when one file is open twice, so `usePaneNavigation.js` looks them up inside one pane's article (`findHeading`, which now also matches `li.footnote-item` and `sup.footnote-ref`); a link to one is an ordinary `#` link, so it is a history step like a heading link. A definition with no reference is turned back into a paragraph of text by `footnote_orphans`, because the library drops it. Emoji use the library's `full` table (about 50 kB, 15 kB gzipped; the `light` table has no `:tada:` or `:+1:`) with its emoticon shortcuts turned off.
 - **Navigation history** is recorded by watching which document each pane shows, so new ways of changing tabs don't need to report it.
 - **Don't add `content-visibility: auto` to the preview.** Off-screen blocks then have no real height, and smooth scrolls to a heading miss by thousands of pixels in long documents. It does make layout of very large files about twice as fast.
 - **Restoring a scroll position** re-applies it for a short while, because images and diagrams finish loading late.
